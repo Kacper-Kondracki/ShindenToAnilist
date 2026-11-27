@@ -804,6 +804,72 @@ test('desktop transports preserve failure kinds and developer diagnostics', asyn
   );
 
   await t.test(
+    'list navigation waits for the requested entry and drops superseded searches',
+    async (t) => {
+      const searches = [];
+      const tauri = {
+        invoke(command, args) {
+          assert.equal(command, 'fuzzy_match');
+          const { promise, resolve } = Promise.withResolvers();
+          searches.push({ id: args.sourceId, finish: resolve });
+          return promise;
+        }
+      };
+      globalThis.window = { __TAURI_INTERNALS__: tauri };
+      globalThis.__TAURI_INTERNALS__ = tauri;
+      t.after(() => {
+        delete globalThis.window;
+        delete globalThis.__TAURI_INTERNALS__;
+      });
+
+      const { createWorkspaceController } = await vite.ssrLoadModule(
+        '/src/lib/features/workspace/workspaceController.svelte.ts'
+      );
+      const entryIds = [7n, 8n];
+      const workspace = createWorkspaceController({
+        databaseVersion: 1n,
+        getDatabaseEntry: () => null,
+        getShindenEntry: (id) => ({ id, title: `Tytuł ${id}` })
+      });
+      workspace.activate({
+        provider: 'shinden',
+        query: '123',
+        manualOverrideScopeKey: 'list-navigation',
+        entryIdsByView: {
+          all: entryIds,
+          manual: entryIds,
+          automatic: [],
+          ignored: []
+        },
+        matchResult: { sourceVersion: 1n, databaseVersion: 1n, entries: [] }
+      });
+
+      const first = workspace.selectEntry(7n);
+      const joined = workspace.selectEntry(7n);
+      assert.equal(workspace.requestedEntryId, 7n);
+      assert.equal(workspace.selectedEntryId, null);
+      assert.deepEqual(
+        searches.map(({ id }) => id),
+        ['7']
+      );
+      const response = { databaseVersion: '1', results: [] };
+      searches[0].finish(response);
+      await joined;
+      assert.equal(workspace.selectedEntryId, 7n);
+      await first;
+
+      const second = workspace.selectEntry(8n);
+      assert.equal(workspace.requestedEntryId, 8n);
+      await workspace.selectEntry(7n);
+      searches[1].finish(response);
+      await second;
+      assert.equal(workspace.requestedEntryId, 7n);
+      assert.equal(workspace.selectedEntryId, 7n);
+      assert.equal(workspace.initialMatchSearch.shindenId, 7n);
+    }
+  );
+
+  await t.test(
     'database refresh replaces automatic matches before export resumes',
     async (t) => {
       let finishMatch;

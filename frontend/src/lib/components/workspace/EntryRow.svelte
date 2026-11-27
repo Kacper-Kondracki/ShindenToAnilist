@@ -17,6 +17,7 @@
     ariaLabel,
     title,
     onSelect,
+    onkeydown,
     showIndicator = true,
     indicator = 'bar',
     rounded = false,
@@ -33,6 +34,7 @@
     ariaLabel: string;
     title: string;
     onSelect: () => void;
+    onkeydown?: ((event: KeyboardEvent) => void) | undefined;
     showIndicator?: boolean;
     indicator?: EntryRowIndicator;
     rounded?: boolean;
@@ -68,6 +70,7 @@
   aria-pressed={isSelected}
   {title}
   onclick={onSelect}
+  {onkeydown}
 >
   {#if showIndicator && indicator === 'star'}
     <span

@@ -80,9 +80,11 @@ export function createWorkspaceController(animeData: LoadedAnimeData) {
   let displacedAutomaticEntryIds = $state<WireNumberRecord<true>>({});
   let matchSelectorQueries = $state<WireNumberRecord<string>>({});
   let exportState = $state<ExportState>({ status: 'idle' });
-  let selectionRequestId = 0;
   let matchRefreshId = 0;
-  let pendingSelectionEntryId: WireNumber | null = null;
+  let pendingSelection: {
+    entryId: WireNumber;
+    completion: Promise<void>;
+  } | null = null;
 
   let matchResultByEntryId = $derived.by(() => {
     const entriesById = new Map<WireNumber, ShindenMatchResult>();
@@ -268,8 +270,7 @@ export function createWorkspaceController(animeData: LoadedAnimeData) {
     matchErrorMessage = null;
     fetchDurationMs = next.fetchDurationMs;
     matchDurationMs = next.matchDurationMs;
-    selectionRequestId += 1;
-    pendingSelectionEntryId = null;
+    pendingSelection = null;
     selectedEntryId = null;
     initialMatchSearch = null;
     manualOverrideStorageKey = nextManualOverrideStorageKey;
@@ -327,8 +328,7 @@ export function createWorkspaceController(animeData: LoadedAnimeData) {
       matchedList = result;
       matchDurationMs = performance.now() - startedAt;
       initialMatchSearch = null;
-      selectionRequestId += 1;
-      pendingSelectionEntryId = null;
+      pendingSelection = null;
       replaceManualState(manualOverrides, ignoredEntryIds);
     } catch (error) {
       if (requestId !== matchRefreshId) return;
@@ -348,17 +348,22 @@ export function createWorkspaceController(animeData: LoadedAnimeData) {
     }
 
     if (
-      (selectedEntryId !== null &&
-        wireNumberEquals(entryId, selectedEntryId)) ||
-      (pendingSelectionEntryId !== null &&
-        wireNumberEquals(entryId, pendingSelectionEntryId))
+      selectedEntryId !== null &&
+      wireNumberEquals(entryId, selectedEntryId)
     ) {
+      pendingSelection = null;
       return;
     }
 
+    if (
+      pendingSelection !== null &&
+      wireNumberEquals(entryId, pendingSelection.entryId)
+    ) {
+      return pendingSelection.completion;
+    }
+
     if (!state.entryIdsByView.all.some((id) => wireNumberEquals(id, entryId))) {
-      selectionRequestId += 1;
-      pendingSelectionEntryId = null;
+      pendingSelection = null;
       selectedEntryId = null;
       initialMatchSearch = null;
       return;
@@ -366,27 +371,24 @@ export function createWorkspaceController(animeData: LoadedAnimeData) {
 
     const selectedEntry = animeData.getShindenEntry(entryId);
     if (selectedEntry === null) {
-      selectionRequestId += 1;
-      pendingSelectionEntryId = null;
+      pendingSelection = null;
       initialMatchSearch = null;
       selectedEntryId = entryId;
       return;
     }
 
-    const currentSelectionRequestId = ++selectionRequestId;
-    pendingSelectionEntryId = entryId;
-    const nextInitialMatchSearch = await loadInitialMatchSelectorSearch(
+    const completion = loadInitialMatchSelectorSearch(
       selectedEntry,
       matchSelectorQueries[wireNumberKey(entryId)] ?? ''
-    );
+    ).then((nextInitialMatchSearch) => {
+      if (pendingSelection?.completion !== completion) return;
 
-    if (currentSelectionRequestId !== selectionRequestId) {
-      return;
-    }
-
-    pendingSelectionEntryId = null;
-    initialMatchSearch = nextInitialMatchSearch;
-    selectedEntryId = entryId;
+      pendingSelection = null;
+      initialMatchSearch = nextInitialMatchSearch;
+      selectedEntryId = entryId;
+    });
+    pendingSelection = { entryId, completion };
+    return completion;
   }
 
   function clearSelectionIfMissing() {
@@ -399,8 +401,7 @@ export function createWorkspaceController(animeData: LoadedAnimeData) {
         wireNumberEquals(entryId, currentSelectedEntryId)
       )
     ) {
-      selectionRequestId += 1;
-      pendingSelectionEntryId = null;
+      pendingSelection = null;
       selectedEntryId = null;
       initialMatchSearch = null;
     }
@@ -625,6 +626,9 @@ export function createWorkspaceController(animeData: LoadedAnimeData) {
     },
     get selectedEntryId() {
       return selectedEntryId;
+    },
+    get requestedEntryId() {
+      return pendingSelection?.entryId ?? selectedEntryId;
     },
     get initialMatchSearch() {
       return initialMatchSearch;

@@ -31,6 +31,52 @@
 
   export function openReview() {
     dialog?.showModal();
+    focusEntry(dialog?.querySelector('.review-entry') ?? null);
+  }
+
+  function focusEntry(row: Element | null) {
+    row
+      ?.querySelector<HTMLButtonElement>('.review-entry-title-button')
+      ?.focus();
+  }
+
+  function handleReviewKeydown(event: KeyboardEvent) {
+    if (
+      event.defaultPrevented ||
+      event.isComposing ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey
+    ) {
+      return;
+    }
+
+    const target = event.target;
+    const row =
+      target instanceof HTMLElement
+        ? target.closest<HTMLElement>('.review-entry')
+        : null;
+    if (row === null) return;
+
+    if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+      event.preventDefault();
+      focusEntry(
+        event.key === 'ArrowUp'
+          ? row.previousElementSibling
+          : row.nextElementSibling
+      );
+      return;
+    }
+
+    if (!/^[0-5]$/.test(event.key)) return;
+
+    event.preventDefault();
+    if (event.repeat) return;
+    const entry =
+      workspace.unknownWatchStatusEntries[Number(row.dataset.entryIndex)];
+    const status = exportableWatchStatuses[Number(event.key) - 1] ?? null;
+    if (entry) workspace.setWatchStatusOverride(entry.id, status);
   }
 
   function titleMenu(entry: SourceEntry): ContextMenuItem[] {
@@ -78,11 +124,15 @@
     role="group"
     aria-label={label}
   >
-    {#each exportableWatchStatuses as status (status)}
+    {#each exportableWatchStatuses as status, index (status)}
       <button
         class="status-choice"
         type="button"
         aria-pressed={status === selected}
+        aria-keyshortcuts={accented ? undefined : String(index + 1)}
+        title={accented
+          ? undefined
+          : `${index + 1} · ${translateWatchStatus(status)}`}
         style:--status-accent={statusColors[status]}
         onclick={() => select(status === selected ? null : status)}
       >
@@ -101,6 +151,7 @@
     class="modal"
     bind:this={dialog}
     onclose={closeContextMenu}
+    onkeydown={handleReviewKeydown}
     aria-labelledby="watch-status-review-title"
   >
     <div class="modal-box status-review">
@@ -112,6 +163,18 @@
           <p class="text-muted mt-1 text-sm">
             Kliknij ponownie wybrany status, aby go wyczyścić.
           </p>
+          <dl
+            class="mt-2 grid grid-cols-[max-content_minmax(0,1fr)] items-center gap-x-2 gap-y-1 text-xs"
+          >
+            <dt class="flex gap-1">
+              <kbd class="kbd kbd-xs">↑</kbd><kbd class="kbd kbd-xs">↓</kbd>
+            </dt>
+            <dd class="text-muted">Zmień tytuł</dd>
+            <dt><kbd class="kbd kbd-xs">1–5</kbd></dt>
+            <dd class="text-muted">Ustaw status od lewej</dd>
+            <dt><kbd class="kbd kbd-xs">0</kbd></dt>
+            <dd class="text-muted">Użyj domyślnego</dd>
+          </dl>
         </div>
         <button
           class="btn btn-error btn-soft btn-sm shrink-0"
@@ -154,7 +217,7 @@
           style:--review-number-width={`${String(workspace.unknownWatchStatusEntries.length).length + 1}ch`}
         >
           {#each workspace.unknownWatchStatusEntries as entry, index (entry.id)}
-            <li class="review-row review-entry">
+            <li class="review-row review-entry" data-entry-index={index}>
               <div class="review-entry-title">
                 <span class="review-entry-number" aria-hidden="true">
                   {index + 1}.
@@ -166,7 +229,7 @@
                     openOnKeyboardActivation
                   >
                     <button
-                      class="block w-full cursor-context-menu truncate text-left text-sm font-medium focus-visible:underline"
+                      class="review-entry-title-button block w-full cursor-context-menu truncate text-left text-sm font-medium focus-visible:underline"
                       type="button"
                       aria-haspopup="menu"
                       title={entry.title}

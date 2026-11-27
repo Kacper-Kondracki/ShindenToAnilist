@@ -7,8 +7,8 @@
   import type { ProviderOption } from '../config/providers';
   import type { UserListRequestState } from '../domain/anime';
   import { isReadySourceImportProgress } from '../features/source/sourceImportProgressVisibility';
-  import AnimatedGridPanel from './AnimatedGridPanel.svelte';
   import AuroraPanel from './AuroraPanel.svelte';
+  import FacetPanel from './FacetPanel.svelte';
   import SourceImportProgress from './SourceImportProgress.svelte';
 
   let {
@@ -73,7 +73,8 @@
       />
     </AuroraPanel>
   {:else}
-    <AnimatedGridPanel
+    <FacetPanel
+      accent={provider.accent}
       class={`empty-workspace-panel surface-panel grid place-items-center overflow-hidden ${
         shouldAnimateOnMount ? 'empty-workspace-panel--enter' : ''
       }`}
@@ -116,7 +117,7 @@
         </a>
       {/if}
       <div
-        class="isolate grid max-w-3xl justify-items-center gap-2 px-6 text-center"
+        class="isolate grid max-w-3xl justify-items-center gap-2 px-6 text-center text-balance"
       >
         <p class="text-2xl font-bold md:text-4xl">
           {#if canLoadProvider}
@@ -131,7 +132,7 @@
           </p>
         {/if}
       </div>
-    </AnimatedGridPanel>
+    </FacetPanel>
   {/if}
 </section>
 

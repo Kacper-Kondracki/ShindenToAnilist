@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import type { LoadedAnimeData } from '../data/loadedAnimeData.svelte';
   import type { WireNumber } from '../domain/anime';
   import { wireNumberEquals, wireNumberKey } from '../domain/anime';
@@ -11,7 +12,10 @@
   import WorkspaceDialog from './workspace/WorkspaceDialog.svelte';
   import WatchStatusReview from './workspace/WatchStatusReview.svelte';
   import WorkspaceStatusBar from './workspace/WorkspaceStatusBar.svelte';
-  import { closeContextMenu } from './workspace/contextMenuState.svelte';
+  import {
+    closeContextMenu,
+    contextMenu
+  } from './workspace/contextMenuState.svelte';
   import type { AnimeListTabId } from './workspace/tabs';
 
   const specificTabIds = [
@@ -32,7 +36,11 @@
 
   let workflowHelp: ReturnType<typeof WorkflowHelp>;
   let watchStatusReview: ReturnType<typeof WatchStatusReview>;
+  let animeListPane: ReturnType<typeof AnimeListPane>;
+  let editorPane: ReturnType<typeof WorkspaceEditorPane>;
+  let workspaceLayout: HTMLDivElement;
   let isClearListWarningOpen = $state(false);
+  let searchInput = $state<HTMLInputElement | null>(null);
 
   function closeClearListWarning() {
     isClearListWarningOpen = false;
@@ -161,16 +169,140 @@
     listPane.revealEntry(entryId, listPane.activeTab);
     void workspace.selectEntry(entryId);
   }
+
+  async function selectEntryForSearch(
+    entryId: WireNumber,
+    tab: AnimeListTabId
+  ) {
+    listPane.revealEntry(entryId, tab);
+    await workspace.selectEntry(entryId);
+    await tick();
+
+    if (
+      workspace.selectedEntryId !== null &&
+      wireNumberEquals(workspace.selectedEntryId, entryId)
+    ) {
+      searchInput?.focus();
+    }
+  }
+
+  function advanceMatchReview(entryId: WireNumber) {
+    const entryIds = workspace.entryIdsByView.manual;
+    const index = entryIds.findIndex((id) => wireNumberEquals(id, entryId));
+    const needsReview = (id: WireNumber) => {
+      const key = wireNumberKey(id);
+      return (
+        !wireNumberEquals(id, entryId) &&
+        workspace.manualOverrides[key] === undefined &&
+        workspace.ignoredEntryIds[key] !== true
+      );
+    };
+    const next =
+      entryIds.slice(index + 1).find(needsReview) ??
+      entryIds.slice(0, Math.max(0, index)).find(needsReview);
+
+    if (next !== undefined) {
+      void selectEntryForSearch(next, 'manual');
+    }
+  }
+
+  function shortcutEntryId() {
+    return (
+      workspace.requestedEntryId ??
+      listPane.visibleEntryIds[0] ??
+      workspace.entryIdsByView.all[0]
+    );
+  }
+
+  async function focusResultPanel() {
+    const entryId = shortcutEntryId();
+    if (entryId === undefined || workspace.selectedEntryId === entryId) {
+      editorPane.focusResults();
+      return;
+    }
+
+    const editor = editorPane.focusPanel();
+    if (workspace.requestedEntryId === null) {
+      listPane.revealEntry(entryId, listPane.activeTab);
+    }
+    await workspace.selectEntry(entryId);
+    await tick();
+
+    if (
+      document.activeElement === editor &&
+      workspace.selectedEntryId === entryId
+    ) {
+      editorPane.focusResults();
+    }
+  }
+
+  function handleWorkspaceShortcut(event: KeyboardEvent) {
+    if (
+      event.defaultPrevented ||
+      event.isComposing ||
+      event.altKey ||
+      event.metaKey
+    ) {
+      return;
+    }
+
+    const target = event.target;
+    const isEditing =
+      target instanceof HTMLElement &&
+      (target.isContentEditable ||
+        target.closest('input, textarea, select') !== null);
+    const isSlash = event.key === '/' && !event.ctrlKey && !isEditing;
+    const isFind =
+      event.key.toLowerCase() === 'f' && event.ctrlKey && !event.shiftKey;
+    const isPanelArrow =
+      (event.key === 'ArrowLeft' || event.key === 'ArrowRight') &&
+      !event.ctrlKey &&
+      !event.shiftKey &&
+      !isEditing &&
+      target instanceof Node &&
+      (target === document.body || workspaceLayout.contains(target));
+    if (
+      (!isSlash && !isFind && !isPanelArrow) ||
+      contextMenu.status === 'open' ||
+      document.querySelector('dialog[open]:modal') !== null
+    ) {
+      return;
+    }
+
+    if (isPanelArrow) {
+      event.preventDefault();
+      if (!event.repeat) {
+        if (event.key === 'ArrowLeft') animeListPane.focusList();
+        else void focusResultPanel();
+      }
+      return;
+    }
+
+    const entryId = shortcutEntryId();
+    if (entryId === undefined) return;
+    event.preventDefault();
+    if (event.repeat) return;
+
+    if (searchInput !== null && workspace.selectedEntryId === entryId) {
+      searchInput.focus();
+    } else {
+      void selectEntryForSearch(entryId, listPane.activeTab);
+    }
+  }
 </script>
+
+<svelte:window onkeydown={handleWorkspaceShortcut} />
 
 <section class="grid min-h-0 flex-1 items-stretch">
   <div class="workspace-shell">
-    <div class="workspace-layout">
+    <div class="workspace-layout" bind:this={workspaceLayout}>
       <AnimeListPane
+        bind:this={animeListPane}
         {providerLabel}
         {animeData}
         {listPane}
         selectedEntryId={workspace.selectedEntryId}
+        getRequestedEntryId={() => workspace.requestedEntryId}
         onSelectEntry={workspace.selectEntry}
         onResetEntry={resetEntry}
         {canResetEntry}
@@ -185,7 +317,9 @@
         {/snippet}
       </AnimeListPane>
       <WorkspaceEditorPane
+        bind:this={editorPane}
         {animeData}
+        bind:searchInput
         selectedEntryId={workspace.selectedEntryId}
         selectedMatchEntry={workspace.selectedMatchEntry}
         selectedWinnerState={workspace.selectedWinnerState}
@@ -201,6 +335,7 @@
         onSetMatchSelectorQuery={workspace.setMatchSelectorQuery}
         onResetMatchSelectorQuery={workspace.resetMatchSelectorQuery}
         onGoToEntry={goToEntry}
+        onAdvanceMatchReview={advanceMatchReview}
         onOpenGuide={openWorkflowHelp}
       >
         {#snippet toolbar()}

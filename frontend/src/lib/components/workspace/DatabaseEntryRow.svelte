@@ -24,6 +24,7 @@
     scoreLabel,
     isSelected,
     onSelect,
+    onkeydown,
     showIndicator = true,
     indicator = 'bar',
     rounded = false,
@@ -36,6 +37,7 @@
     scoreLabel: string;
     isSelected: boolean;
     onSelect: () => void;
+    onkeydown?: (event: KeyboardEvent) => void;
     showIndicator?: boolean;
     indicator?: EntryRowIndicator;
     rounded?: boolean;
@@ -105,6 +107,7 @@
     {compact}
     {softWarning}
     {onSelect}
+    {onkeydown}
   >
     <h3 class="truncate text-sm font-semibold">{entry.title}</h3>
     {#if metadataItems.length > 0}

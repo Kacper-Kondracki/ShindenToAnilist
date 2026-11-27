@@ -15,6 +15,7 @@
 <div role="tablist" class="tabs tabs-border" aria-label="Filtr listy anime">
   {#each animeListTabs as tab}
     <button
+      id={`anime-list-tab-${tab.id}`}
       type="button"
       role="tab"
       class:tab-active={activeTab === tab.id}

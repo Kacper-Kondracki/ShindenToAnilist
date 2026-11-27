@@ -34,6 +34,15 @@
     },
     { tone: 'ignored', label: 'Ignorowane', detail: 'Pominięte w eksporcie' }
   ];
+  const shortcuts = [
+    { keys: ['/', 'Ctrl+F'], action: 'Szukaj tytułu' },
+    { keys: ['←', '→'], action: 'Przełącz między listą a wynikami' },
+    { keys: ['↑', '↓'], action: 'Zmień wpis lub wynik' },
+    { keys: ['Enter'], action: 'Wybierz wynik' },
+    { keys: ['Ctrl+Enter'], action: 'Wybierz wynik i przejdź dalej' },
+    { keys: ['1–5'], action: 'Ustaw status w oknie statusów' },
+    { keys: ['0'], action: 'Użyj domyślnego statusu' }
+  ];
 
   let dialog: HTMLDialogElement;
   let dialogPanel: HTMLDivElement;
@@ -87,9 +96,9 @@
 >
   <div
     bind:this={dialogPanel}
-    class="modal-box border-base-content/10 max-h-[calc(100dvh-1.5rem)] max-w-2xl border p-4 sm:p-6"
+    class="modal-box border-base-content/10 max-h-[calc(100dvh-1.5rem)] max-w-2xl border p-4 sm:px-6"
   >
-    <div class="mb-4 flex items-center justify-between gap-3">
+    <div class="mb-2 flex items-center justify-between gap-3">
       <h2 id="workflow-help-title" class="text-xl font-bold">
         Jak przenieść listę?
       </h2>
@@ -112,7 +121,7 @@
       {/if}
 
       <ul
-        class="mt-2 grid gap-1 px-2 text-xs"
+        class="mt-2 grid gap-x-3 gap-y-1 px-2 text-xs sm:grid-cols-2"
         aria-label="Oznaczenia kandydatów"
       >
         <li class="flex items-center gap-2">
@@ -138,14 +147,14 @@
       </ul>
     </section>
 
-    <section class="mt-4" aria-labelledby="workflow-indicators-title">
-      <h3 id="workflow-indicators-title" class="mb-2 text-sm font-bold">
+    <section class="mt-3" aria-labelledby="workflow-indicators-title">
+      <h3 id="workflow-indicators-title" class="mb-1 text-sm font-bold">
         Kolory wpisów
       </h3>
       <ul class="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
         {#each statuses as status (status.tone)}
           <li class="bg-base-200 rounded-box min-w-0">
-            <div inert aria-hidden="true">
+            <div class="status-example" inert aria-hidden="true">
               <EntryRow
                 tone={status.tone}
                 isSelected={false}
@@ -170,39 +179,59 @@
       </ul>
     </section>
 
+    <section class="mt-3" aria-labelledby="workflow-keyboard-title">
+      <h3 id="workflow-keyboard-title" class="mb-1 text-sm font-bold">
+        Skróty klawiszowe
+      </h3>
+      <dl
+        class="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-xs min-[32rem]:grid-cols-[repeat(2,max-content_minmax(0,1fr))]"
+      >
+        {#each shortcuts as { keys, action } (action)}
+          <div class="col-span-2 grid grid-cols-subgrid items-center">
+            <dt class="flex items-center gap-1">
+              {#each keys as key (key)}
+                <kbd class="kbd kbd-xs">{key}</kbd>
+              {/each}
+            </dt>
+            <dd class="text-muted">{action}</dd>
+          </div>
+        {/each}
+      </dl>
+    </section>
+
     <div
-      class="border-base-content/10 mt-4 grid grid-cols-[minmax(5rem,1fr)_minmax(0,3fr)] items-center gap-3 border-t pt-4 text-sm"
+      class="border-base-content/10 mt-3 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 border-t pt-3 text-sm sm:grid-cols-[auto_minmax(0,1fr)_auto]"
     >
       <div
-        class="border-base-content/10 bg-base-200 -ml-4 flex justify-end rounded-r-lg border-y border-r px-2 py-3 sm:-ml-6 sm:pr-4"
+        class="border-base-content/10 bg-base-200 -ml-4 flex justify-end rounded-r-lg border-y border-r py-2 pr-2 pl-4 max-sm:row-span-2 sm:-ml-6 sm:pr-4 sm:pl-6"
       >
         <span class="btn btn-error btn-sm pointer-events-none">Eksport</span>
       </div>
-      <div class="grid gap-2">
+      <div class="grid gap-1">
         <p class="font-semibold">Wgraj zapisany plik XML na stronie importu.</p>
-        <div class="flex flex-wrap gap-2">
-          {#each importSites as site (site.url)}
-            <a
-              class="btn btn-outline btn-sm"
-              href={site.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              onclick={(event) => openImportPage(event, site.url)}
-              onauxclick={(event) => {
-                if (event.button === 1) openImportPage(event, site.url);
-              }}
-            >
-              {site.name}
-              <span
-                class="icon-[lucide--external-link] size-3.5"
-                aria-hidden="true"
-              ></span>
-            </a>
-          {/each}
-        </div>
         <p class="text-muted text-xs">
           Wpisy bez dopasowania zostaną pominięte.
         </p>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        {#each importSites as site (site.url)}
+          <a
+            class="btn btn-outline btn-sm"
+            href={site.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            onclick={(event) => openImportPage(event, site.url)}
+            onauxclick={(event) => {
+              if (event.button === 1) openImportPage(event, site.url);
+            }}
+          >
+            {site.name}
+            <span
+              class="icon-[lucide--external-link] size-3.5"
+              aria-hidden="true"
+            ></span>
+          </a>
+        {/each}
       </div>
     </div>
   </div>
@@ -210,3 +239,10 @@
     <button type="submit" tabindex="-1">Zamknij pomoc</button>
   </form>
 </dialog>
+
+<style>
+  .status-example :global(.entry-row) {
+    min-height: 0;
+    padding-block: var(--spacing);
+  }
+</style>

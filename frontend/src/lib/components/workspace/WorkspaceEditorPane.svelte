@@ -36,6 +36,7 @@
   let {
     toolbar,
     animeData,
+    searchInput = $bindable(null),
     selectedEntryId,
     selectedMatchEntry,
     onSetManualOverride,
@@ -51,10 +52,12 @@
     initialMatchSearch,
     selectedWinnerState,
     onGoToEntry,
+    onAdvanceMatchReview,
     onOpenGuide
   }: {
     toolbar: Snippet;
     animeData: LoadedAnimeData;
+    searchInput: HTMLInputElement | null;
     selectedEntryId: WireNumber | null;
     selectedMatchEntry: ShindenMatchResult | null;
     selectedWinnerState: SelectedWinnerState;
@@ -73,12 +76,26 @@
     onSetMatchSelectorQuery: (shindenId: WireNumber, query: string) => void;
     onResetMatchSelectorQuery: (shindenId: WireNumber) => void;
     onGoToEntry: (entryId: WireNumber) => void;
+    onAdvanceMatchReview: (entryId: WireNumber) => void;
     onOpenGuide: () => void;
   } = $props();
 
   const compactPreviewPaneHeight = 42 * 16;
   const compactPreviewPaneHeightHysteresis = 16;
   const compactPreviewViewportWidth = 58 * 16;
+
+  let editorPanel: HTMLElement;
+  let matchSelector = $state<ReturnType<typeof MatchSelector>>();
+
+  export function focusPanel() {
+    editorPanel.focus({ preventScroll: true });
+    return editorPanel;
+  }
+
+  export function focusResults() {
+    if (matchSelector) matchSelector.focusResults();
+    else focusPanel();
+  }
 
   let selectedShindenEntry = $derived(
     selectedEntryId === null ? null : animeData.getShindenEntry(selectedEntryId)
@@ -165,7 +182,9 @@
 
 <section
   class="workspace-pane"
-  aria-label="Editor"
+  aria-label="Dopasowanie tytułu"
+  tabindex="-1"
+  bind:this={editorPanel}
   use:trackCompactPreviewPaneHeight
 >
   <div class="workspace-pane-toolbar">
@@ -202,6 +221,8 @@
         <div class="editor-layout__selector">
           {#key selectedShindenEntry.id}
             <MatchSelector
+              bind:this={matchSelector}
+              bind:searchInput
               selectedEntry={selectedShindenEntry}
               {selectedDatabaseEntryId}
               {manualOverrideId}
@@ -219,6 +240,7 @@
               {onSetMatchSelectorQuery}
               {onResetMatchSelectorQuery}
               {onGoToEntry}
+              {onAdvanceMatchReview}
             />
           {/key}
         </div>
@@ -241,6 +263,10 @@
     flex-direction: column;
     overflow: hidden;
     background-color: var(--color-base-300);
+  }
+
+  .workspace-pane:focus-visible {
+    outline: none;
   }
 
   .workspace-pane__body {

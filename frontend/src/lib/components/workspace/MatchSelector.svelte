@@ -24,6 +24,7 @@
 
   let {
     selectedEntry,
+    searchInput = $bindable(null),
     selectedDatabaseEntryId,
     manualOverrideId,
     isIgnored,
@@ -39,9 +40,11 @@
     onClearManualOverride,
     onSetMatchSelectorQuery,
     onResetMatchSelectorQuery,
-    onGoToEntry
+    onGoToEntry,
+    onAdvanceMatchReview
   }: {
     selectedEntry: ShindenEntry;
+    searchInput: HTMLInputElement | null;
     selectedDatabaseEntryId: WireNumber | null;
     manualOverrideId: WireNumber | null;
     isIgnored: boolean;
@@ -61,6 +64,7 @@
     onSetMatchSelectorQuery: (shindenId: WireNumber, query: string) => void;
     onResetMatchSelectorQuery: (shindenId: WireNumber) => void;
     onGoToEntry: (entryId: WireNumber) => void;
+    onAdvanceMatchReview: (entryId: WireNumber) => void;
   } = $props();
 
   const selector = createMatchSelectorController({
@@ -82,12 +86,15 @@
   let matchResultsElement = $state<HTMLUListElement | null>(null);
   let searchResultsAnchorElement = $state<HTMLLIElement | null>(null);
   let pendingSearchAlignmentQuery = $state<string | null>(null);
-  let pendingAlreadyUsedDatabaseId = $state<WireNumber | null>(null);
+  let pendingResult = $state<{
+    databaseId: WireNumber;
+    advance: boolean;
+  } | null>(null);
   let searchAlignmentSpacerHeight = $state(0);
   let pendingAlreadyUsedOwners = $derived.by(() =>
-    pendingAlreadyUsedDatabaseId === null
+    pendingResult === null
       ? []
-      : conflictOwnerIdsForDatabase(pendingAlreadyUsedDatabaseId).map(
+      : conflictOwnerIdsForDatabase(pendingResult.databaseId).map(
           (ownerId) => ({
             id: ownerId,
             title: getShindenEntry(ownerId)?.title.trim() || `wpis #${ownerId}`
@@ -123,7 +130,44 @@
     selector.updateQuery(nextQuery);
   }
 
+  export function focusResults() {
+    if (matchResultsElement?.contains(document.activeElement)) return;
+
+    const firstSearchResult = selector.query.trim()
+      ? currentSearchResultButton()
+      : null;
+    (firstSearchResult ?? resultButtons()[0] ?? searchInput)?.focus();
+  }
+
+  function currentSearchResultButton() {
+    return selector.isSearchCurrent
+      ? matchResultsElement?.querySelector<HTMLButtonElement>(
+          '.match-result--search button'
+        )
+      : null;
+  }
+
   function handleQueryKeydown(event: KeyboardEvent) {
+    if (event.isComposing || event.defaultPrevented) return;
+
+    if (
+      event.key === 'ArrowDown' &&
+      !event.altKey &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.shiftKey
+    ) {
+      const firstResult = selector.query.trim()
+        ? currentSearchResultButton()
+        : resultButtons()[0];
+
+      if (firstResult) {
+        event.preventDefault();
+        firstResult.focus();
+      }
+      return;
+    }
+
     const currentQuery = (event.currentTarget as HTMLInputElement).value;
 
     if (event.key !== 'Backspace' || currentQuery.length > 0) {
@@ -135,6 +179,52 @@
 
     if (matchResultsElement !== null) {
       matchResultsElement.scrollTop = 0;
+    }
+  }
+
+  function resultButtons() {
+    return Array.from(
+      matchResultsElement?.querySelectorAll<HTMLButtonElement>(
+        '.match-result button'
+      ) ?? []
+    );
+  }
+
+  function handleResultKeydown(event: KeyboardEvent, databaseId: WireNumber) {
+    if (
+      event.defaultPrevented ||
+      event.isComposing ||
+      event.altKey ||
+      event.metaKey ||
+      event.shiftKey
+    ) {
+      return;
+    }
+
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      if (!event.repeat)
+        handleResultSelect(databaseId, event.ctrlKey ? 'next' : 'select');
+      return;
+    }
+
+    if (
+      event.ctrlKey ||
+      (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')
+    ) {
+      return;
+    }
+
+    const buttons = resultButtons();
+    const index = buttons.indexOf(event.currentTarget as HTMLButtonElement);
+    if (index === -1) return;
+
+    event.preventDefault();
+    if (event.key === 'ArrowDown') {
+      buttons[index + 1]?.focus();
+    } else {
+      const previous = buttons[index - 1] ?? searchInput;
+      previous?.focus();
     }
   }
 
@@ -170,40 +260,43 @@
       : 'neutral';
   }
 
-  function handleResultSelect(databaseId: WireNumber) {
+  function handleResultSelect(
+    databaseId: WireNumber,
+    action: 'toggle' | 'select' | 'next' = 'toggle'
+  ) {
+    const advance = action === 'next';
     if (
       selectedDatabaseEntryId !== null &&
       wireNumberEquals(databaseId, selectedDatabaseEntryId)
     ) {
-      handleReset({ clearQuery: false });
+      if (action === 'toggle') handleReset({ clearQuery: false });
+      if (advance) onAdvanceMatchReview(selectedEntry.id);
       return;
     }
 
-    if (
-      (selectedDatabaseEntryId === null ||
-        !wireNumberEquals(databaseId, selectedDatabaseEntryId)) &&
-      conflictOwnerIdsForDatabase(databaseId).length > 0
-    ) {
-      pendingAlreadyUsedDatabaseId = databaseId;
+    if (conflictOwnerIdsForDatabase(databaseId).length > 0) {
+      pendingResult = { databaseId, advance };
       return;
     }
 
+    applyResult(databaseId, advance);
+  }
+
+  function applyResult(databaseId: WireNumber, advance: boolean) {
     selector.applyManualOverride(databaseId);
+    if (advance) onAdvanceMatchReview(selectedEntry.id);
   }
 
   function closeAlreadyUsedWarning() {
-    pendingAlreadyUsedDatabaseId = null;
+    pendingResult = null;
   }
 
   function confirmAlreadyUsedSelection() {
-    const databaseId = pendingAlreadyUsedDatabaseId;
+    const selection = pendingResult;
+    if (selection === null) return;
 
-    if (databaseId === null) {
-      return;
-    }
-
-    pendingAlreadyUsedDatabaseId = null;
-    selector.applyManualOverride(databaseId);
+    pendingResult = null;
+    applyResult(selection.databaseId, selection.advance);
   }
 
   function conflictOwnerIdsForDatabase(databaseId: WireNumber) {
@@ -374,7 +467,10 @@
 <div class="match-selector">
   <div class="search-box">
     <input
+      bind:this={searchInput}
       type="text"
+      aria-label="Wyszukaj tytuł"
+      aria-keyshortcuts="Control+F /"
       placeholder={selectedEntry.title || 'Wyszukaj tytuł'}
       class="input search-input"
       value={selector.query}
@@ -427,6 +523,7 @@
               rounded={true}
               compact={true}
               onSelect={() => handleResultSelect(result.id)}
+              onkeydown={(event) => handleResultKeydown(event, result.id)}
               contextMenuItems={contextMenuItemsForResult(result.entry)}
             />
           </li>
@@ -445,7 +542,7 @@
           </li>
         {/if}
         {#each selector.searchResults as result (result.id)}
-          <li class="match-result">
+          <li class="match-result match-result--search">
             <DatabaseEntryRow
               entry={result.entry}
               scoreLabel={formatMatchScore(result.score)}
@@ -456,6 +553,7 @@
               rounded={true}
               compact={true}
               onSelect={() => handleResultSelect(result.id)}
+              onkeydown={(event) => handleResultKeydown(event, result.id)}
               contextMenuItems={contextMenuItemsForResult(result.entry)}
             />
           </li>
@@ -484,7 +582,7 @@
 </div>
 
 <WorkspaceDialog
-  open={pendingAlreadyUsedDatabaseId !== null}
+  open={pendingResult !== null}
   titleId="already-used-entry-warning-title"
   title="Wpis jest już używany"
   tone="warning"
