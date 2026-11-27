@@ -36,11 +36,32 @@
   ];
 
   let dialog: HTMLDialogElement;
-  let isDemoOpen = $state(false);
+  let dialogPanel: HTMLDivElement;
+  let isDemoMounted = $state(false);
+  let openRevision = 0;
 
   export function openHelp() {
     dialog.showModal();
-    isDemoOpen = true;
+    openRevision += 1;
+    isDemoMounted = true;
+  }
+
+  async function finishClose() {
+    const closingDialog = dialog;
+    if (closingDialog.open) return;
+
+    const revision = openRevision;
+    const transitions = [
+      ...closingDialog.getAnimations(),
+      ...dialogPanel.getAnimations()
+    ];
+    await Promise.allSettled(
+      transitions.map((transition) => transition.finished)
+    );
+
+    if (!closingDialog.open && revision === openRevision) {
+      isDemoMounted = false;
+    }
   }
 
   function openImportPage(event: MouseEvent, url: string) {
@@ -62,9 +83,10 @@
   class="modal"
   aria-labelledby="workflow-help-title"
   bind:this={dialog}
-  onclose={() => (isDemoOpen = dialog.open)}
+  onclose={finishClose}
 >
   <div
+    bind:this={dialogPanel}
     class="modal-box border-base-content/10 max-h-[calc(100dvh-1.5rem)] max-w-2xl border p-4 sm:p-6"
   >
     <div class="mb-4 flex items-center justify-between gap-3">
@@ -85,7 +107,7 @@
       <h3 id="workflow-review-title" class="text-sm font-bold">
         Zacznij od zakładki „{reviewTab}”
       </h3>
-      {#if isDemoOpen}
+      {#if isDemoMounted}
         <WorkflowHelpDemo />
       {/if}
 

@@ -25,6 +25,7 @@
     displacedAutomaticEntryIds,
     exportState,
     canExport,
+    skippedWatchStatusCount,
     onExport
   }: {
     entryIds: WireNumber[];
@@ -38,6 +39,7 @@
     displacedAutomaticEntryIds: WireNumberRecord<true>;
     exportState: ExportState;
     canExport: boolean;
+    skippedWatchStatusCount: number;
     onExport: () => void | Promise<void>;
   } = $props();
 
@@ -68,7 +70,7 @@
       return;
     }
 
-    if (summary.reviewCount > 0) {
+    if (summary.reviewCount > 0 || skippedWatchStatusCount > 0) {
       isExportWarningOpen = true;
       return;
     }
@@ -141,7 +143,8 @@
     </div>
     <button
       class="btn btn-error xl:btn-wide"
-      class:is-export-ready={summary.reviewCount === 0}
+      class:is-export-ready={summary.reviewCount === 0 &&
+        skippedWatchStatusCount === 0}
       type="button"
       disabled={!canExport}
       onclick={handleExportClick}
@@ -164,13 +167,14 @@
   onCancel={closeExportWarning}
   onConfirm={confirmExportWithUnresolvedEntries}
 >
-  <p>
-    {summary.reviewCount}
-    {summary.reviewCount === 1
-      ? 'wpis nie ma dopasowania'
-      : 'wpisy nie mają dopasowania'} i nie
-    {summary.reviewCount === 1 ? ' zostanie' : ' zostaną'} uwzględnione w eksporcie.
-  </p>
+  {#if summary.reviewCount > 0}
+    <p>Pominięte wpisy bez dopasowania: {summary.reviewCount}.</p>
+  {/if}
+  {#if skippedWatchStatusCount > 0}
+    <p>
+      Wpisy bez prawidłowego statusu oglądania nie zostaną wyeksportowane ({skippedWatchStatusCount}).
+    </p>
+  {/if}
 </WorkspaceDialog>
 
 <style>

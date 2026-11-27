@@ -388,7 +388,8 @@ export async function exportXml(
         matches: matches.map((match) =>
           create(SourceIdPairSchema, {
             sourceId: BigInt(match.sourceId),
-            databaseId: BigInt(match.databaseId)
+            databaseId: BigInt(match.databaseId),
+            watchStatus: match.watchStatus
           })
         )
       })

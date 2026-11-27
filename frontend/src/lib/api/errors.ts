@@ -101,6 +101,8 @@ const messages: Partial<Record<ErrorKind, string>> = {
   [ErrorKind.APP_PATHS_FAILED]:
     'Nie można otworzyć folderu danych aplikacji. Sprawdź uprawnienia do folderu.',
   [ErrorKind.EXPORT_XML]: 'Nie udało się przygotować pliku XML do eksportu.',
+  [ErrorKind.EXPORT_WATCH_STATUS_REQUIRED]:
+    'Ustaw status oglądania dla pozycji uwzględnionych w eksporcie.',
   [ErrorKind.EXPORT_OUT_OF_INDEX]:
     'Lista zmieniła się przed eksportem. Wczytaj ją ponownie i sprawdź wybór pozycji.',
   [ErrorKind.EXPORT_IO]:

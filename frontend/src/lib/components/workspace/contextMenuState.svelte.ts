@@ -17,6 +17,7 @@ type ContextMenuSnapshot = {
   ariaLabel: string;
   x: number;
   y: number;
+  portalTarget: HTMLElement | null;
 };
 
 const closeAnimationMs = 120;
@@ -27,7 +28,8 @@ let menu = $state<ContextMenuSnapshot>({
   items: [],
   ariaLabel: 'Menu kontekstowe',
   x: 0,
-  y: 0
+  y: 0,
+  portalTarget: null
 });
 
 export const contextMenu = {
@@ -48,6 +50,9 @@ export const contextMenu = {
   },
   get y() {
     return menu.y;
+  },
+  get portalTarget() {
+    return menu.portalTarget;
   }
 };
 
@@ -56,6 +61,7 @@ export function openContextMenu(input: {
   ariaLabel?: string;
   x: number;
   y: number;
+  portalTarget?: HTMLElement | null;
 }) {
   const enabledItems = input.items.filter((item) => !item.disabled);
 
@@ -70,34 +76,26 @@ export function openContextMenu(input: {
     items: input.items,
     ariaLabel: input.ariaLabel ?? 'Menu kontekstowe',
     x: input.x,
-    y: input.y
+    y: input.y,
+    portalTarget: input.portalTarget ?? null
   };
 }
 
 export function closeContextMenu() {
-  if (menu.status === 'closed') {
+  if (menu.status !== 'open') {
     return;
   }
 
-  clearCloseTimer();
   menu.status = 'closing';
   closeTimer = setTimeout(() => {
     menu = {
       ...menu,
       status: 'closed',
-      items: []
+      items: [],
+      portalTarget: null
     };
     closeTimer = undefined;
   }, closeAnimationMs);
-}
-
-export function positionContextMenu(x: number, y: number) {
-  if (menu.status === 'closed') {
-    return;
-  }
-
-  menu.x = x;
-  menu.y = y;
 }
 
 function clearCloseTimer() {

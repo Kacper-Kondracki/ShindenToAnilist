@@ -206,8 +206,20 @@ impl ShindenToAnilist {
         let matches = request
             .matches
             .into_iter()
-            .map(|pair| (pair.source_id, pair.database_id))
-            .collect::<Vec<_>>();
+            .map(|pair| {
+                let status = pair
+                    .watch_status
+                    .map(|status| WatchStatus::try_from(status).map(Into::into))
+                    .transpose()
+                    .map_err(|_| {
+                        ServiceError::new(
+                            ErrorKind::ExportWatchStatusRequired,
+                            "invalid export watch status",
+                        )
+                    })?;
+                Ok((pair.source_id, pair.database_id, status))
+            })
+            .collect::<Result<Vec<_>, ServiceError>>()?;
 
         let path = run_blocking("xml export", move || {
             export_xml_to_path(&source, matches.into_iter(), &path)?;

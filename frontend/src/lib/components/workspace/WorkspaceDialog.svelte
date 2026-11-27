@@ -27,70 +27,66 @@
     children?: Snippet;
   } = $props();
 
-  function handleKeydown(event: KeyboardEvent) {
-    if (!open) {
-      return;
-    }
+  let dialog = $state<HTMLDialogElement>();
 
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      onCancel();
-      return;
+  $effect(() => {
+    if (open && !dialog?.open) {
+      dialog?.showModal();
+    } else if (!open && dialog?.open) {
+      dialog.close();
     }
+  });
 
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      onConfirm();
-    }
+  function cancel(event: Event) {
+    event.preventDefault();
+    onCancel();
   }
 </script>
 
-<svelte:window onkeydown={handleKeydown} />
-
-{#if open}
-  <div
-    class="modal modal-open"
-    role="dialog"
-    aria-modal="true"
-    aria-labelledby={titleId}
-  >
-    <div class="modal-box max-w-md">
-      <div class="flex items-start gap-3">
-        <span
-          aria-hidden="true"
-          class:text-error={tone === 'error'}
-          class:text-warning={tone === 'warning'}
-          class="icon-[lucide--triangle-alert] mt-1 size-5 shrink-0"
-        ></span>
-        <div class="min-w-0">
-          <h2 id={titleId} class="text-lg font-bold">{title}</h2>
-          {#if children}
-            <div class="text-muted mt-2 text-sm leading-6">
-              {@render children()}
-            </div>
-          {/if}
-        </div>
-      </div>
-      <div class="modal-action">
-        <button class="btn btn-ghost" type="button" onclick={onCancel}>
-          {cancelLabel}
-        </button>
-        <button
-          class:btn-error={confirmTone === 'error'}
-          class:btn-warning={confirmTone === 'warning'}
-          class="btn"
-          type="button"
-          onclick={onConfirm}
-        >
-          {confirmLabel}
-        </button>
+<dialog
+  class="modal"
+  bind:this={dialog}
+  aria-labelledby={titleId}
+  oncancel={cancel}
+>
+  <div class="modal-box max-w-md">
+    <div class="flex items-start gap-3">
+      <span
+        aria-hidden="true"
+        class:text-error={tone === 'error'}
+        class:text-warning={tone === 'warning'}
+        class="icon-[lucide--triangle-alert] mt-1 size-5 shrink-0"
+      ></span>
+      <div class="min-w-0">
+        <h2 id={titleId} class="text-lg font-bold">{title}</h2>
+        {#if children}
+          <div class="text-muted mt-2 text-sm leading-6">
+            {@render children()}
+          </div>
+        {/if}
       </div>
     </div>
-    <button
-      class="modal-backdrop"
-      type="button"
-      aria-label="Zamknij"
-      onclick={onCancel}
-    ></button>
+    <div class="modal-action">
+      <button class="btn btn-ghost" type="button" onclick={onCancel}>
+        {cancelLabel}
+      </button>
+      <button
+        class:btn-error={confirmTone === 'error'}
+        class:btn-warning={confirmTone === 'warning'}
+        class="btn"
+        type="button"
+        onclick={onConfirm}
+      >
+        {confirmLabel}
+      </button>
+    </div>
   </div>
-{/if}
+  <form
+    method="dialog"
+    class="modal-backdrop"
+    aria-hidden="true"
+    onsubmit={cancel}
+  >
+    <button type="submit" tabindex="-1">{cancelLabel}</button>
+  </form>
+</dialog>

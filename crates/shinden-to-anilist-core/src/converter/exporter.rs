@@ -60,6 +60,8 @@ impl<E: ExportView, T: AnimeList<Entry = E>> ExportExt<E> for T {}
 /// The user's watch status for an anime entry.
 #[derive(Serialize, Deserialize, Debug, Copy, Clone, Eq, PartialEq)]
 pub enum WatchStatus {
+    /// The source provided no recognized watch status.
+    Unknown,
     /// The user dropped the anime.
     Dropped,
     /// The user finished watching.

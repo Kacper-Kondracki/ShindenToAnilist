@@ -50,6 +50,18 @@ const seasonLabels: Record<Season, string> = {
   [Season.UNKNOWN]: 'Nieznany sezon'
 };
 
+export const exportableWatchStatuses = [
+  WatchStatus.WATCHING,
+  WatchStatus.COMPLETED,
+  WatchStatus.PLAN_TO_WATCH,
+  WatchStatus.ON_HOLD,
+  WatchStatus.DROPPED
+] as const;
+
+export function isExportableWatchStatus(value: unknown): value is WatchStatus {
+  return exportableWatchStatuses.some((status) => status === value);
+}
+
 const watchStatusLabels: Record<WatchStatus, string> = {
   [WatchStatus.UNSPECIFIED]: missingValueText,
   [WatchStatus.DROPPED]: 'Porzucone',
@@ -92,6 +104,13 @@ export function formatEpisodeCount(episodeCount: number | null) {
   }
 
   return String(episodeCount);
+}
+
+export function formatWatchProgress(watched: number, total: number | null) {
+  if (total !== null && total > 0) {
+    return `${watched} / ${total} odc.`;
+  }
+  return watched > 0 ? `${watched} odc.` : 'Brak odc.';
 }
 
 export function formatEpisodeDuration(duration: number | null) {

@@ -19,7 +19,7 @@ use crate::{
 #[serde(rename_all = "camelCase")]
 pub(super) struct AnimeEntry {
     title_id: AnimeId,
-    watch_status: WatchStatus,
+    watch_status: Option<CompactString>,
     #[serde(deserialize_with = "de_bool_from_num")]
     is_favourite: bool,
     title: CompactString,
@@ -42,6 +42,10 @@ impl AnimeEntry {
     pub(super) fn into_model(self) -> models::AnimeEntry {
         let metadata = title_processor::process(&self.title);
         let normalized_title = normalize_str(&self.title);
+        let watch_status = parse_watch_status(self.watch_status.as_deref());
+        let raw_watch_status = self
+            .watch_status
+            .filter(|status| watch_status == exporter::WatchStatus::Unknown && !status.trim().is_empty());
         models::AnimeEntry {
             id: self.title_id,
             cover_id: self.cover_id,
@@ -54,7 +58,8 @@ impl AnimeEntry {
             finish_date: self.finish_date,
             episodes: self.episodes,
             is_favourite: self.is_favourite,
-            watch_status: self.watch_status.to_model(),
+            watch_status,
+            raw_watch_status,
             watched_episodes: self.watched_episodes_cnt,
             score: self.rate_total,
             note: self.user_note,
@@ -112,32 +117,15 @@ impl TitleStatus {
     }
 }
 
-#[derive(Deserialize, Copy, Clone, Debug, Eq, PartialEq)]
-pub(super) enum WatchStatus {
-    #[serde(rename = "completed")]
-    Completed,
-    #[serde(rename = "plan")]
-    Plan,
-    #[serde(rename = "in progress")]
-    InProgress,
-    #[serde(rename = "skip")]
-    Skip,
-    #[serde(rename = "hold")]
-    Hold,
-    #[serde(rename = "dropped")]
-    Dropped,
-}
-
-impl WatchStatus {
-    pub(super) fn to_model(self) -> exporter::WatchStatus {
-        match self {
-            WatchStatus::Completed => exporter::WatchStatus::Completed,
-            WatchStatus::Plan => exporter::WatchStatus::PlanToWatch,
-            WatchStatus::InProgress => exporter::WatchStatus::Watching,
-            WatchStatus::Skip => exporter::WatchStatus::Dropped,
-            WatchStatus::Hold => exporter::WatchStatus::OnHold,
-            WatchStatus::Dropped => exporter::WatchStatus::Dropped,
-        }
+fn parse_watch_status(value: Option<&str>) -> exporter::WatchStatus {
+    use exporter::WatchStatus;
+    match value.map(str::trim) {
+        Some("completed") => WatchStatus::Completed,
+        Some("plan") => WatchStatus::PlanToWatch,
+        Some("in progress") => WatchStatus::Watching,
+        Some("skip" | "dropped") => WatchStatus::Dropped,
+        Some("hold") => WatchStatus::OnHold,
+        _ => WatchStatus::Unknown,
     }
 }
 
@@ -201,5 +189,54 @@ impl Response {
         let result = self.result.ok_or(self.message)?;
         let entries = result.par_into_map();
         Ok(models::ShindenList { entries })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::converter::{
+        common::AnimeList,
+        exporter::WatchStatus,
+        providers::shinden::{
+            ShindenList,
+            ShindenListLoad,
+        },
+    };
+
+    #[test]
+    fn unfamiliar_watch_status_does_not_reject_the_list() {
+        let payload = r#"{"success":1,"message":"","result":{"items":[{
+            "titleId":123,"title":"Example","watchStatus":"revisiting","isFavourite":0,
+            "premiereDate":null,"finishDate":null,"titleStatus":"Finished Airing",
+            "episodes":12,"animeType":"TV","watchedEpisodesCnt":"3","rateTotal":8
+        }]}}"#;
+        let list = ShindenList::from_reader(&mut payload.as_bytes()).unwrap();
+        let entry = list.get_unwrap(123);
+        assert_eq!(entry.watch_status(), WatchStatus::Unknown);
+        assert_eq!(entry.raw_watch_status(), Some("revisiting"));
+        assert_eq!(entry.watched_episodes(), 3);
+        assert_eq!(entry.score(), Some(8));
+
+        use crate::converter::exporter::xml::{
+            XmlExportError,
+            XmlExporter,
+        };
+        let mut xml = Vec::new();
+        let result =
+            XmlExporter::default().export_with_statuses(&list, [(123, 456, None)].into_iter(), &mut xml);
+        assert!(matches!(result, Err(XmlExportError::UnresolvedWatchStatus(123))));
+        assert!(xml.is_empty());
+
+        XmlExporter::default()
+            .export_with_statuses(
+                &list,
+                [(123, 456, Some(WatchStatus::OnHold))].into_iter(),
+                &mut xml,
+            )
+            .unwrap();
+        let xml = String::from_utf8(xml).unwrap();
+        assert!(xml.contains("<my_status>On-Hold</my_status>"));
+        assert!(xml.contains("<my_score>8</my_score>"));
+        assert!(xml.contains("<my_watched_episodes>3</my_watched_episodes>"));
     }
 }

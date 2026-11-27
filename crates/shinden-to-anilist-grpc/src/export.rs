@@ -16,7 +16,10 @@ use std::{
 
 use shinden_to_anilist_core::{
     common::AnimeId,
-    exporter::xml::XmlExportError,
+    exporter::{
+        WatchStatus,
+        xml::XmlExportError,
+    },
 };
 
 use crate::{
@@ -29,7 +32,7 @@ use crate::{
 
 pub(crate) fn export_xml_to_path(
     source: &SourceList,
-    matches: impl Iterator<Item = (AnimeId, AnimeId)>,
+    matches: impl Iterator<Item = (AnimeId, AnimeId, Option<WatchStatus>)>,
     path: impl AsRef<Path>,
 ) -> Result<(), ServiceError> {
     let path = path.as_ref();
@@ -57,7 +60,7 @@ pub(crate) fn export_xml_to_path(
 
 fn write_source_xml(
     source: &SourceList,
-    matches: impl Iterator<Item = (AnimeId, AnimeId)>,
+    matches: impl Iterator<Item = (AnimeId, AnimeId, Option<WatchStatus>)>,
     temp_file: &mut File,
 ) -> Result<(), ExportWriteError> {
     let mut writer = BufWriter::new(temp_file);

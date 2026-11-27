@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import type { LoadedAnimeData } from '../../data/loadedAnimeData.svelte';
   import type {
     DatabaseEntry,
@@ -33,6 +34,7 @@
   } satisfies DatabaseEntry;
 
   let {
+    toolbar,
     animeData,
     selectedEntryId,
     selectedMatchEntry,
@@ -51,6 +53,7 @@
     onGoToEntry,
     onOpenGuide
   }: {
+    toolbar: Snippet;
     animeData: LoadedAnimeData;
     selectedEntryId: WireNumber | null;
     selectedMatchEntry: ShindenMatchResult | null;
@@ -165,6 +168,9 @@
   aria-label="Editor"
   use:trackCompactPreviewPaneHeight
 >
+  <div class="workspace-pane-toolbar">
+    {@render toolbar()}
+  </div>
   <div class="workspace-pane__body">
     {#if selectedWinnerState.status === 'no-selection'}
       <div
@@ -243,6 +249,17 @@
     min-height: 0;
     overflow: hidden;
     padding: 0;
+  }
+
+  @media (width > 48rem) {
+    .workspace-pane__body {
+      border-inline-start: 2px solid
+        color-mix(
+          in oklab,
+          var(--color-base-content) 10%,
+          var(--color-base-300)
+        );
+    }
   }
 
   .editor-layout {

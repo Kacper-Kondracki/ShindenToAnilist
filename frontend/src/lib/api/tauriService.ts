@@ -358,7 +358,8 @@ export async function exportXml(
     expectedDatabaseVersion: toTauriWireNumber(snapshot.databaseVersion),
     matches: matches.map((match) => ({
       sourceId: toTauriWireNumber(match.sourceId),
-      databaseId: toTauriWireNumber(match.databaseId)
+      databaseId: toTauriWireNumber(match.databaseId),
+      watchStatus: match.watchStatus
     }))
   });
   observeSourceVersion(response.sourceVersion);

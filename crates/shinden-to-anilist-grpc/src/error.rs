@@ -120,8 +120,14 @@ impl ServiceError {
             Cancelled => Code::Cancelled,
             DeadlineExceeded => Code::DeadlineExceeded,
             SourceListNotFound => Code::NotFound,
-            CloudflareChallenge | ClearanceExpired | ShindenListNotLoaded | DatabaseNotLoaded
-            | ExportOutOfIndex | DatabaseChanged | SourceListChanged => Code::FailedPrecondition,
+            CloudflareChallenge
+            | ClearanceExpired
+            | ShindenListNotLoaded
+            | DatabaseNotLoaded
+            | ExportOutOfIndex
+            | ExportWatchStatusRequired
+            | DatabaseChanged
+            | SourceListChanged => Code::FailedPrecondition,
             DatabaseNotFound => Code::NotFound,
             SourceListPrivate | DatabasePermissionDenied | ExportPermissionDenied => Code::PermissionDenied,
             DatabaseDigestMismatch => Code::DataLoss,
@@ -287,6 +293,7 @@ impl From<XmlExportError> for ServiceError {
         let kind = match error {
             XmlExportError::Xml(_) => ErrorKind::ExportXml,
             XmlExportError::OutOfIndex(..) => ErrorKind::ExportOutOfIndex,
+            XmlExportError::UnresolvedWatchStatus(_) => ErrorKind::ExportWatchStatusRequired,
         };
         Self::caused_by(kind, "write export XML", error)
     }

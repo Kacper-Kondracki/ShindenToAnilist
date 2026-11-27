@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import { VList } from 'virtua/svelte';
   import type { LoadedAnimeData } from '../../data/loadedAnimeData.svelte';
   import type { ShindenEntry, WireNumber } from '../../domain/anime';
@@ -10,6 +11,7 @@
   import AnimeRow from './AnimeRow.svelte';
 
   let {
+    toolbar,
     providerLabel,
     animeData,
     listPane,
@@ -19,6 +21,7 @@
     canResetEntry,
     onToggleIgnored
   }: {
+    toolbar: Snippet;
     providerLabel: string;
     animeData: LoadedAnimeData;
     listPane: AnimeListPaneController;
@@ -56,6 +59,9 @@
 </script>
 
 <section class="workspace-pane" aria-label={`Lista anime z ${providerLabel}`}>
+  <div class="workspace-pane-toolbar">
+    {@render toolbar()}
+  </div>
   <div id="anime-list-tab-panel" role="tabpanel" class="workspace-pane__body">
     {#if listPane.visibleEntryIds.length > 0}
       <VList

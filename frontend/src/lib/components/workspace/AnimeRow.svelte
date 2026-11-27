@@ -1,23 +1,15 @@
 <script lang="ts">
   import type { ShindenEntry } from '../../domain/anime';
   import {
-    AnimeStatus,
-    AnimeType
-  } from '../../gen/shinden_to_anilist/v1/common_pb';
-  import {
-    formatEpisodeCount,
-    formatPremiereDate,
-    translateAnimeStatus,
-    translateAnimeType,
+    formatWatchProgress,
     translateWatchStatus
   } from '../../domain/animeView';
   import ContextMenu from './ContextMenu.svelte';
   import EntryRow from './EntryRow.svelte';
-  import RowMetadataBadges from './RowMetadataBadges.svelte';
+  import SourceAnimeBadges from './SourceAnimeBadges.svelte';
   import { copyText, openExternalUrl } from './contextMenuActions';
   import type { ContextMenuItem } from './contextMenuState.svelte';
   import type { EntryRowTone } from './EntryRow.svelte';
-  import type { RowMetadataBadge } from './RowMetadataBadges.svelte';
 
   export type AnimeMatchStatus =
     'matched' | 'review' | 'unmatched' | 'manual' | 'suppressed' | 'ignored';
@@ -62,12 +54,6 @@
     matchStatus === 'manual' ? 'info' : matchStatus
   );
 
-  let episodeCountText = $derived(formatEpisodeCount(entry.episodes));
-  let episodeProgressText = $derived(
-    episodeCountText === 'Brak'
-      ? 'Brak odc.'
-      : `${entry.watchedEpisodes} / ${episodeCountText} odc.`
-  );
   let contextMenuItems = $derived<ContextMenuItem[]>([
     {
       id: 'copy-title',
@@ -98,39 +84,6 @@
       onSelect: onToggleIgnored
     }
   ]);
-  let metadataItems = $derived.by<RowMetadataBadge[]>(() => {
-    const items: RowMetadataBadge[] = [];
-
-    if (entry.premiereDate) {
-      items.push({
-        label: formatPremiereDate(entry.premiereDate),
-        tone: 'year'
-      });
-    }
-
-    if (
-      entry.animeType !== AnimeType.UNSPECIFIED &&
-      entry.animeType !== AnimeType.UNKNOWN
-    ) {
-      items.push({
-        label: translateAnimeType(entry.animeType),
-        tone: 'anime-type'
-      });
-    }
-
-    if (
-      entry.animeStatus !== AnimeStatus.UNSPECIFIED &&
-      entry.animeStatus !== AnimeStatus.UNKNOWN
-    ) {
-      items.push({
-        label: translateAnimeStatus(entry.animeStatus),
-        tone: 'status',
-        animeStatus: entry.animeStatus
-      });
-    }
-
-    return items;
-  });
 </script>
 
 <ContextMenu items={contextMenuItems}>
@@ -148,15 +101,15 @@
     {onSelect}
   >
     <h2 class="truncate text-sm font-semibold">{entry.title}</h2>
-    {#if metadataItems.length > 0}
-      <RowMetadataBadges items={metadataItems} />
-    {/if}
+    <SourceAnimeBadges {entry} />
 
     {#snippet meta()}
       <span class="text-xs font-semibold">
         {translateWatchStatus(entry.watchStatus)}
       </span>
-      <span class="text-muted text-xs">{episodeProgressText}</span>
+      <span class="text-muted text-xs">
+        {formatWatchProgress(entry.watchedEpisodes, entry.episodes)}
+      </span>
     {/snippet}
   </EntryRow>
 </ContextMenu>

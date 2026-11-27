@@ -9,6 +9,7 @@ import type {
   MatchSelection,
   ShindenMatchResult,
   ShindenListViews,
+  SourceEntry,
   WireNumber,
   WireNumberRecord,
   WorkspaceState
@@ -23,6 +24,8 @@ import {
   type MatchSelectorInitialSearch
 } from './matchSelectorController.svelte';
 import { buildMatchViews } from './matchViews';
+import { isExportableWatchStatus } from '../../domain/animeView';
+import { WatchStatus } from '../../gen/shinden_to_anilist/v1/common_pb';
 
 export type ExportState =
   | { status: 'idle' }
@@ -51,6 +54,7 @@ export type SelectedWinnerState =
 type PersistedListOverrides = {
   manualOverrides: WireNumberRecord<WireNumber>;
   ignoredEntryIds: WireNumberRecord<true>;
+  watchStatusOverrides: WireNumberRecord<WatchStatus>;
 };
 
 export type WorkspaceController = ReturnType<typeof createWorkspaceController>;
@@ -163,9 +167,38 @@ export function createWorkspaceController(animeData: LoadedAnimeData) {
       displacedAutomaticEntryIds
     )
   );
+  let watchStatusOverrides = $state<WireNumberRecord<WatchStatus>>({});
+  let fallbackWatchStatus = $state<WatchStatus | null>(null);
+  let hasWatchStatusSelections = $derived(
+    fallbackWatchStatus !== null || Object.keys(watchStatusOverrides).length > 0
+  );
+  let unknownWatchStatusEntries = $derived(
+    entryIdsByView.all
+      .map((id) => animeData.getShindenEntry(id))
+      .filter(
+        (entry): entry is SourceEntry =>
+          entry?.watchStatus === WatchStatus.UNSPECIFIED
+      )
+  );
+  let exportSelections = $derived.by(() =>
+    effectiveSelections.flatMap((selection): MatchSelection[] => {
+      const entry = animeData.getShindenEntry(selection.sourceId);
+      if (entry?.watchStatus !== WatchStatus.UNSPECIFIED) {
+        return [selection];
+      }
+      const status =
+        watchStatusOverrides[wireNumberKey(selection.sourceId)] ??
+        fallbackWatchStatus;
+      return status === null ? [] : [{ ...selection, watchStatus: status }];
+    })
+  );
+  let skippedWatchStatusCount = $derived(
+    effectiveSelections.length - exportSelections.length
+  );
+
   let canExport = $derived(
     state.status === 'active' &&
-      effectiveSelections.length > 0 &&
+      exportSelections.length > 0 &&
       exportState.status !== 'exporting'
   );
 
@@ -176,7 +209,8 @@ export function createWorkspaceController(animeData: LoadedAnimeData) {
 
     writeListOverrides(manualOverrideStorageKey, {
       manualOverrides,
-      ignoredEntryIds
+      ignoredEntryIds,
+      watchStatusOverrides
     });
   });
 
@@ -190,7 +224,7 @@ export function createWorkspaceController(animeData: LoadedAnimeData) {
 
     databaseVersion;
     const nextOverrides = pruneUnavailableListOverrides(
-      { manualOverrides, ignoredEntryIds },
+      { manualOverrides, ignoredEntryIds, watchStatusOverrides },
       activeState.entryIdsByView.all,
       (databaseId) => animeData.getDatabaseEntry(databaseId) !== null
     );
@@ -214,7 +248,7 @@ export function createWorkspaceController(animeData: LoadedAnimeData) {
     );
     const storedListOverrides =
       nextManualOverrideStorageKey === manualOverrideStorageKey
-        ? { manualOverrides, ignoredEntryIds }
+        ? { manualOverrides, ignoredEntryIds, watchStatusOverrides }
         : readListOverrides(nextManualOverrideStorageKey);
     const nextListOverrides = pruneUnavailableListOverrides(
       storedListOverrides,
@@ -240,6 +274,8 @@ export function createWorkspaceController(animeData: LoadedAnimeData) {
     initialMatchSearch = null;
     manualOverrideStorageKey = nextManualOverrideStorageKey;
     manualOverridesHydrated = true;
+    watchStatusOverrides = nextListOverrides.watchStatusOverrides;
+    fallbackWatchStatus = null;
     replaceManualState(
       nextListOverrides.manualOverrides,
       nextListOverrides.ignoredEntryIds,
@@ -481,8 +517,9 @@ export function createWorkspaceController(animeData: LoadedAnimeData) {
     replaceManualState({ ...nextOverrides }, nextIgnoredEntryIds);
   }
 
-  function clearManualOverrides() {
-    replaceManualState({}, {});
+  function clearListOverrides() {
+    replaceManualState({}, {}, exportState.status !== 'exporting');
+    resetWatchStatusSelections();
   }
 
   function replaceManualState(
@@ -510,13 +547,40 @@ export function createWorkspaceController(animeData: LoadedAnimeData) {
     }
   }
 
+  function setWatchStatusOverride(
+    entryId: WireNumber,
+    status: WatchStatus | null
+  ) {
+    if (
+      animeData.getShindenEntry(entryId)?.watchStatus !==
+      WatchStatus.UNSPECIFIED
+    )
+      return;
+
+    const key = wireNumberKey(entryId);
+    watchStatusOverrides = isExportableWatchStatus(status)
+      ? { ...watchStatusOverrides, [key]: status }
+      : omitRecordKey(watchStatusOverrides, entryId);
+    if (exportState.status !== 'exporting') exportState = { status: 'idle' };
+  }
+
+  function setFallbackWatchStatus(status: WatchStatus | null) {
+    fallbackWatchStatus = isExportableWatchStatus(status) ? status : null;
+    if (exportState.status !== 'exporting') exportState = { status: 'idle' };
+  }
+
+  function resetWatchStatusSelections() {
+    watchStatusOverrides = {};
+    setFallbackWatchStatus(null);
+  }
+
   async function exportCurrentSelections() {
     const matches = matchResult;
     if (!canExport || matches === null) {
       return;
     }
 
-    const selections = effectiveSelections;
+    const selections = exportSelections;
     exportState = { status: 'exporting' };
 
     try {
@@ -595,6 +659,24 @@ export function createWorkspaceController(animeData: LoadedAnimeData) {
     get effectiveSelections() {
       return effectiveSelections;
     },
+    get unknownWatchStatusEntries() {
+      return unknownWatchStatusEntries;
+    },
+    get watchStatusOverrides() {
+      return watchStatusOverrides;
+    },
+    get hasWatchStatusSelections() {
+      return hasWatchStatusSelections;
+    },
+    get fallbackWatchStatus() {
+      return fallbackWatchStatus;
+    },
+    get skippedWatchStatusCount() {
+      return skippedWatchStatusCount;
+    },
+    setWatchStatusOverride,
+    setFallbackWatchStatus,
+    resetWatchStatusSelections,
     get canExport() {
       return canExport;
     },
@@ -605,7 +687,7 @@ export function createWorkspaceController(animeData: LoadedAnimeData) {
     setManualOverride,
     setIgnored,
     clearManualOverride,
-    clearManualOverrides,
+    clearListOverrides,
     setMatchSelectorQuery,
     resetMatchSelectorQuery,
     exportCurrentSelections
@@ -851,6 +933,7 @@ function pruneUnavailableListOverrides(
   }
 
   return {
+    ...listOverrides,
     manualOverrides: manualOverridesChanged
       ? nextManualOverrides
       : manualOverrides,
@@ -893,7 +976,8 @@ function writeListOverrides(
   try {
     if (
       Object.keys(listOverrides.manualOverrides).length === 0 &&
-      Object.keys(listOverrides.ignoredEntryIds).length === 0
+      Object.keys(listOverrides.ignoredEntryIds).length === 0 &&
+      Object.keys(listOverrides.watchStatusOverrides).length === 0
     ) {
       storage.removeItem(storageKey);
       return;
@@ -903,7 +987,8 @@ function writeListOverrides(
       storageKey,
       JSON.stringify({
         overrides: stringifyWireNumberRecord(listOverrides.manualOverrides),
-        ignoredEntryIds: listOverrides.ignoredEntryIds
+        ignoredEntryIds: listOverrides.ignoredEntryIds,
+        watchStatusOverrides: listOverrides.watchStatusOverrides
       })
     );
   } catch {
@@ -918,7 +1003,10 @@ function normalizeListOverrides(value: unknown): PersistedListOverrides {
 
   return {
     manualOverrides: normalizeManualOverrides(value),
-    ignoredEntryIds: normalizeTrueRecord(value.ignoredEntryIds)
+    ignoredEntryIds: normalizeTrueRecord(value.ignoredEntryIds),
+    watchStatusOverrides: normalizeWatchStatusOverrides(
+      value.watchStatusOverrides
+    )
   };
 }
 
@@ -961,10 +1049,26 @@ function normalizeTrueRecord(value: unknown): WireNumberRecord<true> {
   return normalized;
 }
 
+function normalizeWatchStatusOverrides(
+  value: unknown
+): WireNumberRecord<WatchStatus> {
+  if (!isRecord(value)) return {};
+
+  const statuses: WireNumberRecord<WatchStatus> = {};
+  for (const [key, status] of Object.entries(value)) {
+    const id = parseWireNumber(key);
+    if (id !== null && isExportableWatchStatus(status)) {
+      statuses[wireNumberKey(id)] = status;
+    }
+  }
+  return statuses;
+}
+
 function emptyListOverrides(): PersistedListOverrides {
   return {
     manualOverrides: {},
-    ignoredEntryIds: {}
+    ignoredEntryIds: {},
+    watchStatusOverrides: {}
   };
 }
 

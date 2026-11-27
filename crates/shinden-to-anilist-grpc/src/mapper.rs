@@ -64,6 +64,7 @@ impl From<&shinden::AnimeEntry> for SourceEntry {
             year: value.premiere_date().map(|date| date.year()),
             episodes: value.episodes(),
             watch_status: value.watch_status().conv::<WatchStatus>().into(),
+            raw_watch_status: value.raw_watch_status().map(str::to_owned),
             watched_episodes: value.watched_episodes(),
             score: value.score(),
             source_url: format!("https://shinden.pl/series/{}", value.id()),
@@ -92,6 +93,7 @@ impl From<&animezone::AnimeZoneEntry> for SourceEntry {
             year: value.year(),
             episodes: value.episodes(),
             watch_status: value.watch_status().conv::<WatchStatus>().into(),
+            raw_watch_status: None,
             watched_episodes: ExportView::watched_episodes(value),
             score: value.score(),
             source_url: format!("https://www.animezone.pl/anime/{}", value.slug()),
@@ -120,6 +122,7 @@ impl From<&ogladajanime::OgladajAnimeEntry> for SourceEntry {
             year: value.year(),
             episodes: value.episodes(),
             watch_status: value.watch_status().conv::<WatchStatus>().into(),
+            raw_watch_status: value.raw_watch_status().map(str::to_owned),
             watched_episodes: value.watched_episodes(),
             score: value.score(),
             source_url: format!("https://ogladajanime.pl/anime/{}", value.slug()),
@@ -219,6 +222,7 @@ impl From<database::AnimeType> for AnimeType {
 impl From<exporter::WatchStatus> for WatchStatus {
     fn from(value: exporter::WatchStatus) -> Self {
         match value {
+            exporter::WatchStatus::Unknown => WatchStatus::Unspecified,
             exporter::WatchStatus::Dropped => WatchStatus::Dropped,
             exporter::WatchStatus::Completed => WatchStatus::Completed,
             exporter::WatchStatus::Watching => WatchStatus::Watching,
@@ -269,6 +273,19 @@ impl From<database::DatabaseRootMetadata> for DatabaseMetadata {
     fn from(value: database::DatabaseRootMetadata) -> Self {
         Self {
             last_update: Some(value.last_update().into()),
+        }
+    }
+}
+
+impl From<WatchStatus> for exporter::WatchStatus {
+    fn from(value: WatchStatus) -> Self {
+        match value {
+            WatchStatus::Unspecified => Self::Unknown,
+            WatchStatus::Dropped => Self::Dropped,
+            WatchStatus::Completed => Self::Completed,
+            WatchStatus::Watching => Self::Watching,
+            WatchStatus::OnHold => Self::OnHold,
+            WatchStatus::PlanToWatch => Self::PlanToWatch,
         }
     }
 }

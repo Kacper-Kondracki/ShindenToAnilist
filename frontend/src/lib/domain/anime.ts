@@ -58,6 +58,7 @@ export type SourceEntry = {
   finishDate: string | null;
   episodes: number | null;
   watchStatus: WatchStatus;
+  rawWatchStatus?: string | null;
   watchedEpisodes: number;
   score: number | null;
   sourceUrl: string;
@@ -155,6 +156,7 @@ export type MatchListResult = {
 
 export type MatchSelection = {
   sourceId: WireNumber;
+  watchStatus?: WatchStatus;
   shindenId?: WireNumber;
   databaseId: WireNumber;
 };

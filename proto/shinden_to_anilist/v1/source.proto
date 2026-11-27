@@ -18,6 +18,7 @@ message SourceEntry {
   optional int32 score = 11;
   string source_url = 12;
   optional uint64 mal_id = 13;
+  optional string raw_watch_status = 14;
 }
 
 enum SourceFetchPhase {

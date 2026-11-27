@@ -72,15 +72,15 @@ pub(super) fn parse_list_page(
             let anime_type = element_text(cells[6]);
             let (watched_episodes, total_episodes) = parse_progress(&progress);
 
+            let watch_status = parse_watch_status(&status);
             Ok(OgladajAnimeListItem {
                 id,
                 slug,
                 title,
                 anime_type: parse_type(&anime_type),
-                watch_status: parse_watch_status(&status).ok_or_else(|| OgladajAnimeError::Parse {
-                    path: path.to_string(),
-                    message: format!("anime list status is not recognized: {status}"),
-                })?,
+                watch_status,
+                raw_watch_status: (watch_status == WatchStatus::Unknown && !status.is_empty())
+                    .then_some(status),
                 watched_episodes,
                 total_episodes,
                 score: parse_score(&score),
@@ -159,14 +159,14 @@ pub(super) fn parse_type(value: &str) -> Option<AnimeType> {
     }
 }
 
-pub(super) fn parse_watch_status(value: &str) -> Option<WatchStatus> {
-    match value.trim() {
-        "Oglądam" | "Ogladam" => Some(WatchStatus::Watching),
-        "Obejrzane" => Some(WatchStatus::Completed),
-        "Planuje" | "Planuję" => Some(WatchStatus::PlanToWatch),
-        "Wstrzymane" => Some(WatchStatus::OnHold),
-        "Porzucone" | "Nie oglądam" | "Nie ogladam" => Some(WatchStatus::Dropped),
-        _ => Some(WatchStatus::PlanToWatch), // Oglądaj Anime pozwala dawać śmieciowe dane, traktujmy to jako planowane
+fn parse_watch_status(value: &str) -> WatchStatus {
+    match value.trim().to_lowercase().as_str() {
+        "oglądam" | "ogladam" => WatchStatus::Watching,
+        "obejrzane" => WatchStatus::Completed,
+        "planuje" | "planuję" => WatchStatus::PlanToWatch,
+        "wstrzymane" => WatchStatus::OnHold,
+        "porzucone" | "nie oglądam" | "nie ogladam" => WatchStatus::Dropped,
+        _ => WatchStatus::Unknown,
     }
 }
 
@@ -251,6 +251,28 @@ mod tests {
         let item = items.first().expect("fixture row should parse");
 
         assert_eq!(item.watch_status, WatchStatus::Dropped);
+    }
+
+    #[test]
+    fn preserves_unknown_and_blank_watch_statuses() {
+        let row = |status: &str| {
+            format!(
+                r#"
+            <table id="my_anime_table"><tbody><tr id="anime_list_item_123">
+                <td>1</td><td></td><td><a href="/anime/example">Example</a></td>
+                <td>{status}</td><td>8</td><td>3/12</td><td>TV</td>
+            </tr></tbody></table>
+        "#
+            )
+        };
+        for (label, original) in [("Moja kategoria", Some("Moja kategoria")), ("", None)] {
+            let (items, _) = parse_list_page("/anime_list/123", &row(label)).unwrap();
+            let entry = &items[0];
+            assert_eq!(entry.watch_status, WatchStatus::Unknown);
+            assert_eq!(entry.raw_watch_status.as_deref(), original);
+            assert_eq!(entry.score, Some(8));
+            assert_eq!(entry.watched_episodes, 3);
+        }
     }
 
     #[test]

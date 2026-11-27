@@ -54,6 +54,7 @@ pub struct AnimeEntry {
     pub(super) episodes: Option<i32>,
     pub(super) is_favourite: bool,
     pub(super) watch_status: WatchStatus,
+    pub(super) raw_watch_status: Option<CompactString>,
     pub(super) watched_episodes: i32,
     pub(super) score: Option<i32>,
     pub(super) note: Option<CompactString>,
@@ -83,6 +84,7 @@ impl AnimeEntry {
     pub fn is_favourite(&self) -> bool { self.is_favourite }
     /// The user's watch status (Watching, Completed, etc.).
     pub fn watch_status(&self) -> WatchStatus { self.watch_status }
+    pub fn raw_watch_status(&self) -> Option<&str> { self.raw_watch_status.as_deref() }
     /// Number of episodes the user has watched.
     pub fn watched_episodes(&self) -> i32 { self.watched_episodes }
     /// User's score (0-10).

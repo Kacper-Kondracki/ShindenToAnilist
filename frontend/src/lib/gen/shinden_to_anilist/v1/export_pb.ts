@@ -4,13 +4,15 @@
 
 import type { GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import { fileDesc, messageDesc } from "@bufbuild/protobuf/codegenv2";
+import type { WatchStatus } from "./common_pb";
+import { file_shinden_to_anilist_v1_common } from "./common_pb";
 import type { Message } from "@bufbuild/protobuf";
 
 /**
  * Describes the file shinden_to_anilist/v1/export.proto.
  */
 export const file_shinden_to_anilist_v1_export: GenFile = /*@__PURE__*/
-  fileDesc("CiJzaGluZGVuX3RvX2FuaWxpc3QvdjEvZXhwb3J0LnByb3RvEhVzaGluZGVuX3RvX2FuaWxpc3QudjEiNgoLQW5pbWVJZFBhaXISEgoKc2hpbmRlbl9pZBgBIAEoBBITCgtkYXRhYmFzZV9pZBgCIAEoBCI2CgxTb3VyY2VJZFBhaXISEQoJc291cmNlX2lkGAEgASgEEhMKC2RhdGFiYXNlX2lkGAIgASgEYgZwcm90bzM");
+  fileDesc("CiJzaGluZGVuX3RvX2FuaWxpc3QvdjEvZXhwb3J0LnByb3RvEhVzaGluZGVuX3RvX2FuaWxpc3QudjEiNgoLQW5pbWVJZFBhaXISEgoKc2hpbmRlbl9pZBgBIAEoBBITCgtkYXRhYmFzZV9pZBgCIAEoBCKGAQoMU291cmNlSWRQYWlyEhEKCXNvdXJjZV9pZBgBIAEoBBITCgtkYXRhYmFzZV9pZBgCIAEoBBI9Cgx3YXRjaF9zdGF0dXMYAyABKA4yIi5zaGluZGVuX3RvX2FuaWxpc3QudjEuV2F0Y2hTdGF0dXNIAIgBAUIPCg1fd2F0Y2hfc3RhdHVzYgZwcm90bzM", [file_shinden_to_anilist_v1_common]);
 
 /**
  * @generated from message shinden_to_anilist.v1.AnimeIdPair
@@ -47,6 +49,11 @@ export type SourceIdPair = Message<"shinden_to_anilist.v1.SourceIdPair"> & {
    * @generated from field: uint64 database_id = 2;
    */
   databaseId: bigint;
+
+  /**
+   * @generated from field: optional shinden_to_anilist.v1.WatchStatus watch_status = 3;
+   */
+  watchStatus?: WatchStatus | undefined;
 };
 
 /**

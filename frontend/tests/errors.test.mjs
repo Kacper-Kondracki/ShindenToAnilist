@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { create, toBinary } from '@bufbuild/protobuf';
+import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
 import {
   Code,
   ConnectError,
@@ -496,6 +496,187 @@ test('desktop transports preserve failure kinds and developer diagnostics', asyn
   );
 
   await t.test(
+    'rapid reopening cancels a context menu’s pending close',
+    async (t) => {
+      const { contextMenu, openContextMenu, closeContextMenu } =
+        await vite.ssrLoadModule(
+          '/src/lib/components/workspace/contextMenuState.svelte.ts'
+        );
+      t.mock.timers.enable({ apis: ['setTimeout'] });
+      const open = (label) => {
+        openContextMenu({
+          items: [{ id: 'copy', label, onSelect: () => {} }],
+          x: 10,
+          y: 20
+        });
+      };
+
+      open('First title');
+      closeContextMenu();
+      t.mock.timers.tick(60);
+      open('Second title');
+      t.mock.timers.tick(120);
+      assert.equal(contextMenu.status, 'open');
+      assert.equal(contextMenu.items[0].label, 'Second title');
+
+      closeContextMenu();
+      t.mock.timers.tick(60);
+      closeContextMenu();
+      t.mock.timers.tick(60);
+      assert.equal(contextMenu.status, 'closed');
+    }
+  );
+
+  await t.test(
+    'status review exports manual and fallback choices through Tauri',
+    async (t) => {
+      const { WatchStatus } = await vite.ssrLoadModule(
+        '/src/lib/gen/shinden_to_anilist/v1/common_pb.ts'
+      );
+      const { createWorkspaceController } = await vite.ssrLoadModule(
+        '/src/lib/features/workspace/workspaceController.svelte.ts'
+      );
+      const requests = [];
+      const tauri = {
+        invoke: async (command, args) => {
+          if (command === 'app_paths')
+            return { export: '/tmp/status-review.xml' };
+          if (command === 'plugin:dialog|save') return '/tmp/status-review.xml';
+          assert.equal(command, 'export_xml');
+          requests.push(args.matches);
+          return { sourceVersion: '1', path: '/tmp/status-review.xml' };
+        }
+      };
+      globalThis.window = { __TAURI_INTERNALS__: tauri };
+      globalThis.__TAURI_INTERNALS__ = tauri;
+      t.after(() => {
+        delete globalThis.window;
+        delete globalThis.__TAURI_INTERNALS__;
+      });
+
+      const workspace = createWorkspaceController({
+        databaseVersion: 1n,
+        getDatabaseEntry: (id) => ({ id }),
+        getShindenEntry: (id) => ({
+          id,
+          watchStatus:
+            id === 9n ? WatchStatus.WATCHING : WatchStatus.UNSPECIFIED
+        })
+      });
+      const ids = [7n, 8n, 9n];
+      const activation = {
+        provider: 'ogladaj-anime',
+        query: '123',
+        manualOverrideScopeKey: 'status-review',
+        entryIdsByView: { all: ids, automatic: ids, manual: [], ignored: [] },
+        matchResult: {
+          sourceVersion: 1n,
+          databaseVersion: 1n,
+          entries: ids.map((shindenId) => ({
+            shindenId,
+            result: { winner: { id: shindenId + 10n }, top: [] }
+          }))
+        }
+      };
+      workspace.activate(activation);
+      assert.equal(workspace.unknownWatchStatusEntries.length, 2);
+      assert.equal(workspace.skippedWatchStatusCount, 2);
+
+      workspace.setFallbackWatchStatus(WatchStatus.PLAN_TO_WATCH);
+      workspace.setWatchStatusOverride(7n, WatchStatus.COMPLETED);
+      workspace.setWatchStatusOverride(9n, WatchStatus.DROPPED);
+      assert.equal(workspace.skippedWatchStatusCount, 0);
+      await workspace.exportCurrentSelections();
+      assert.deepEqual(
+        requests[0].map(({ watchStatus }) => watchStatus),
+        [WatchStatus.COMPLETED, WatchStatus.PLAN_TO_WATCH, undefined]
+      );
+
+      workspace.setWatchStatusOverride(7n, null);
+      await workspace.exportCurrentSelections();
+      assert.equal(requests[1][0].watchStatus, WatchStatus.PLAN_TO_WATCH);
+
+      workspace.activate(activation);
+      assert.equal(workspace.fallbackWatchStatus, null);
+      await workspace.exportCurrentSelections();
+      assert.equal(requests[2].length, 1);
+      assert.equal(workspace.exportState.exportedCount, 1);
+
+      workspace.setManualOverride(7n, 99n);
+      workspace.setIgnored(8n, true);
+      workspace.setWatchStatusOverride(7n, WatchStatus.COMPLETED);
+      workspace.setFallbackWatchStatus(WatchStatus.ON_HOLD);
+      assert.equal(workspace.hasWatchStatusSelections, true);
+
+      workspace.resetWatchStatusSelections();
+      assert.deepEqual(workspace.watchStatusOverrides, {});
+      assert.equal(workspace.fallbackWatchStatus, null);
+      assert.equal(workspace.hasWatchStatusSelections, false);
+      assert.equal(workspace.manualOverrides['7'], 99n);
+      assert.equal(workspace.ignoredEntryIds['8'], true);
+
+      workspace.setWatchStatusOverride(7n, WatchStatus.COMPLETED);
+      workspace.setFallbackWatchStatus(WatchStatus.ON_HOLD);
+      workspace.clearListOverrides();
+      assert.deepEqual(workspace.manualOverrides, {});
+      assert.deepEqual(workspace.ignoredEntryIds, {});
+      assert.deepEqual(workspace.watchStatusOverrides, {});
+      assert.equal(workspace.fallbackWatchStatus, null);
+    }
+  );
+
+  await t.test(
+    'workspace export transmits the resolved status over protobuf',
+    async (t) => {
+      const { ExportXmlRequestSchema, ExportXmlResponseSchema } =
+        await vite.ssrLoadModule(
+          '/src/lib/gen/shinden_to_anilist/v1/service_pb.ts'
+        );
+      const { WatchStatus } = await vite.ssrLoadModule(
+        '/src/lib/gen/shinden_to_anilist/v1/common_pb.ts'
+      );
+      t.mock.method(globalThis, 'fetch', async (url, options) => {
+        assert.match(String(url), /\/ExportWorkspaceXml$/);
+        const requestBytes = new Uint8Array(
+          await new Response(options.body).arrayBuffer()
+        );
+        const request = fromBinary(
+          ExportXmlRequestSchema,
+          requestBytes.subarray(5)
+        );
+        assert.equal(request.matches[0].watchStatus, WatchStatus.ON_HOLD);
+        const response = toBinary(
+          ExportXmlResponseSchema,
+          create(ExportXmlResponseSchema, {
+            sourceVersion: 1n,
+            path: '/tmp/export.xml'
+          })
+        );
+        const messageFrame = Buffer.alloc(5);
+        messageFrame.writeUInt32BE(response.length, 1);
+        const trailers = Buffer.from('grpc-status: 0\r\n');
+        const trailerFrame = Buffer.alloc(5);
+        trailerFrame[0] = 0x80;
+        trailerFrame.writeUInt32BE(trailers.length, 1);
+        return new Response(
+          Buffer.concat([messageFrame, response, trailerFrame, trailers]),
+          {
+            headers: { 'content-type': 'application/grpc-web+proto' }
+          }
+        );
+      });
+      await grpc.exportXml(
+        [{ sourceId: 7n, databaseId: 17n, watchStatus: WatchStatus.ON_HOLD }],
+        '/tmp/export.xml',
+        {
+          sourceVersion: 1n,
+          databaseVersion: 1n
+        }
+      );
+    }
+  );
+
+  await t.test(
     'database refresh replaces automatic matches before export resumes',
     async (t) => {
       let finishMatch;
@@ -522,7 +703,8 @@ test('desktop transports preserve failure kinds and developer diagnostics', asyn
       );
       const animeData = {
         databaseVersion: 1n,
-        getDatabaseEntry: (id) => ({ id })
+        getDatabaseEntry: (id) => ({ id }),
+        getShindenEntry: () => null
       };
       const workspace = createWorkspaceController(animeData);
       workspace.activate({

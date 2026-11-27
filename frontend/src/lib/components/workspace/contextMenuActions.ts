@@ -13,7 +13,9 @@ export async function copyText(text: string) {
   textarea.style.position = 'fixed';
   textarea.style.opacity = '0';
   textarea.setAttribute('readonly', '');
-  document.body.appendChild(textarea);
+  const container =
+    document.activeElement?.closest('dialog[open]') ?? document.body;
+  container.appendChild(textarea);
   textarea.select();
 
   try {

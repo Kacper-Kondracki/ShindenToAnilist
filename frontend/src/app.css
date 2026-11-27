@@ -67,6 +67,52 @@
 }
 
 /* App-wide layout and design primitives. Keep page-only visuals in component styles. */
+@utility accent-info-panel {
+  --panel-accent: var(--info-panel-accent, var(--color-base-content));
+
+  position: relative;
+  overflow: hidden;
+  border: var(--border) solid
+    color-mix(in oklab, var(--panel-accent) 26%, transparent);
+  border-radius: var(--radius-field);
+  background:
+    linear-gradient(
+      90deg,
+      color-mix(in oklab, var(--panel-accent) 18%, transparent) 0%,
+      color-mix(in oklab, var(--panel-accent) 13%, transparent) 18%,
+      color-mix(in oklab, var(--panel-accent) 7%, transparent) 44%,
+      transparent 82%
+    ),
+    color-mix(in oklab, var(--color-base-content) 4%, transparent);
+  box-shadow: 0 0.5rem 1rem -1rem
+    color-mix(in oklab, var(--panel-accent) 18%, transparent);
+
+  &::before {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 0;
+    width: 0.25rem;
+    background-color: var(--panel-accent);
+    content: '';
+    pointer-events: none;
+  }
+}
+
+@utility workspace-pane-toolbar {
+  display: flex;
+  min-width: 0;
+  min-height: calc(
+    var(--size-field, 0.25rem) * 10 + var(--spacing) * 2 + var(--border) * 2
+  );
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--spacing) * 2);
+  border-bottom: calc(var(--border) * 2) solid
+    color-mix(in oklab, var(--color-base-content) 10%, transparent);
+  padding: var(--spacing) calc(var(--spacing) * 2);
+}
+
 @utility app-shell {
   display: flex;
 

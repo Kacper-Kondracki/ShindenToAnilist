@@ -4,7 +4,6 @@
   import {
     closeContextMenu,
     contextMenu,
-    positionContextMenu,
     type ContextMenuItem
   } from './contextMenuState.svelte';
 
@@ -13,10 +12,18 @@
 
   let menuElement = $state<HTMLUListElement | null>(null);
 
-  function portal(node: HTMLElement) {
-    document.body.appendChild(node);
+  function portal(node: HTMLElement, target: HTMLElement | null) {
+    function moveTo(parent: HTMLElement | null) {
+      const destination = parent ?? document.body;
+      if (node.parentNode !== destination) {
+        destination.appendChild(node);
+      }
+    }
+
+    moveTo(target);
 
     return {
+      update: moveTo,
       destroy() {
         node.remove();
       }
@@ -24,52 +31,39 @@
   }
 
   $effect(() => {
-    if (contextMenu.status !== 'open') {
+    const element = menuElement;
+    if (contextMenu.status !== 'open' || element === null) {
       return;
     }
 
     const x = contextMenu.x;
     const y = contextMenu.y;
-    const itemCount = contextMenu.items.length;
+    const items = contextMenu.items;
 
     void tick().then(() => {
       if (
         contextMenu.status === 'open' &&
-        contextMenu.x === x &&
-        contextMenu.y === y &&
-        contextMenu.items.length === itemCount
+        contextMenu.items === items &&
+        menuElement === element
       ) {
-        positionMenu();
-        menuElement?.focus();
+        positionMenu(element, x, y);
+        element.focus({ preventScroll: true });
       }
     });
   });
 
-  function positionMenu() {
-    if (menuElement === null) {
-      return;
-    }
-
-    const menuRect = menuElement.getBoundingClientRect();
+  function positionMenu(element: HTMLUListElement, x: number, y: number) {
     const viewportPadding = 8;
-    const nextX = Math.max(
+    const left = Math.max(
       viewportPadding,
-      Math.min(
-        contextMenu.x,
-        window.innerWidth - menuRect.width - viewportPadding
-      )
+      Math.min(x, window.innerWidth - element.offsetWidth - viewportPadding)
     );
-    const nextY = Math.max(
+    const top = Math.max(
       viewportPadding,
-      Math.min(
-        contextMenu.y,
-        window.innerHeight - menuRect.height - viewportPadding
-      )
+      Math.min(y, window.innerHeight - element.offsetHeight - viewportPadding)
     );
-
-    if (nextX !== contextMenu.x || nextY !== contextMenu.y) {
-      positionContextMenu(nextX, nextY);
-    }
+    element.style.left = `${left}px`;
+    element.style.top = `${top}px`;
   }
 
   async function selectItem(item: ContextMenuItem) {
@@ -82,39 +76,11 @@
     }
   }
 
-  function handleItemPointerdown(event: PointerEvent, item: ContextMenuItem) {
-    if (event.button !== 0) {
-      return;
-    }
-
-    event.preventDefault();
+  function handleItemClick(event: MouseEvent, item: ContextMenuItem) {
     event.stopPropagation();
-
-    if (item.disabled) {
-      return;
+    if (!item.disabled && contextMenu.status === 'open') {
+      void selectItem(item);
     }
-
-    selectItem(item);
-  }
-
-  function handleItemKeydown(event: KeyboardEvent, item: ContextMenuItem) {
-    if (event.key !== 'Enter' && event.key !== ' ') {
-      return;
-    }
-
-    event.preventDefault();
-    event.stopPropagation();
-
-    if (item.disabled || event.repeat) {
-      return;
-    }
-
-    selectItem(item);
-  }
-
-  function handleItemClick(event: MouseEvent) {
-    event.preventDefault();
-    event.stopPropagation();
   }
 
   function handleMenuContextMenu(event: MouseEvent) {
@@ -152,10 +118,9 @@
 {#if contextMenu.isVisible}
   <ul
     bind:this={menuElement}
-    use:portal
+    use:portal={contextMenu.portalTarget}
     class:context-menu--closing={contextMenu.status === 'closing'}
     class="context-menu menu bg-base-100 rounded-box border-base-content/10 z-50 min-w-56 border p-1 shadow-xl"
-    style={`left: ${contextMenu.x}px; top: ${contextMenu.y}px`}
     role="menu"
     tabindex="-1"
     aria-label={contextMenu.ariaLabel}
@@ -175,9 +140,7 @@
           aria-disabled={item.disabled}
           class:context-menu__item--danger={item.danger}
           disabled={item.disabled}
-          onpointerdown={(event) => handleItemPointerdown(event, item)}
-          onkeydown={(event) => handleItemKeydown(event, item)}
-          onclick={handleItemClick}
+          onclick={(event) => handleItemClick(event, item)}
         >
           <span
             aria-hidden="true"
@@ -195,13 +158,19 @@
     position: fixed;
     overflow: hidden;
     outline: none;
-    transform-origin: top left;
-    animation: context-menu-in 90ms ease-out;
+    opacity: 1;
+    transition: opacity 120ms ease;
+  }
+
+  @starting-style {
+    .context-menu {
+      opacity: 0;
+    }
   }
 
   .context-menu--closing {
     pointer-events: none;
-    animation: context-menu-out 120ms ease-in forwards;
+    opacity: 0;
   }
 
   .context-menu button {
@@ -238,27 +207,9 @@
     );
   }
 
-  @keyframes context-menu-in {
-    from {
-      opacity: 0;
-      transform: scale(0.98) translateY(-0.125rem);
-    }
-
-    to {
-      opacity: 1;
-      transform: scale(1) translateY(0);
-    }
-  }
-
-  @keyframes context-menu-out {
-    from {
-      opacity: 1;
-      transform: scale(1) translateY(0);
-    }
-
-    to {
-      opacity: 0;
-      transform: scale(0.98) translateY(-0.125rem);
+  @media (prefers-reduced-motion: reduce) {
+    .context-menu {
+      transition: none;
     }
   }
 </style>

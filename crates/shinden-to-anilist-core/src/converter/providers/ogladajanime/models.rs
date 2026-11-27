@@ -57,6 +57,7 @@ pub struct OgladajAnimeEntry {
     pub(super) finish_date: Option<NaiveDate>,
     pub(super) episodes: Option<i32>,
     pub(super) watch_status: WatchStatus,
+    pub(super) raw_watch_status: Option<CompactString>,
     pub(super) watched_episodes: i32,
     pub(super) score: Option<i32>,
 }
@@ -68,6 +69,7 @@ pub(super) struct OgladajAnimeListItem {
     pub(super) title: CompactString,
     pub(super) anime_type: Option<AnimeType>,
     pub(super) watch_status: WatchStatus,
+    pub(super) raw_watch_status: Option<CompactString>,
     pub(super) watched_episodes: i32,
     pub(super) total_episodes: Option<i32>,
     pub(super) score: Option<i32>,
@@ -123,6 +125,7 @@ impl OgladajAnimeEntry {
     pub fn year(&self) -> Option<i32> { self.premiere_date.map(|date| date.year()) }
     pub fn episodes(&self) -> Option<i32> { self.episodes }
     pub fn watch_status(&self) -> WatchStatus { self.watch_status }
+    pub fn raw_watch_status(&self) -> Option<&str> { self.raw_watch_status.as_deref() }
     pub fn watched_episodes(&self) -> i32 { self.watched_episodes }
     pub fn score(&self) -> Option<i32> { self.score }
 
@@ -146,6 +149,7 @@ impl OgladajAnimeEntry {
             finish_date: detail.finish_date,
             episodes,
             watch_status: item.watch_status,
+            raw_watch_status: item.raw_watch_status,
             watched_episodes: clamp_watched_episodes(item.watched_episodes, episodes),
             score: item.score,
         }
@@ -211,6 +215,7 @@ mod tests {
                 title: "Douluo Dalu 2nd Season".into(),
                 anime_type: Some(AnimeType::Ona),
                 watch_status: WatchStatus::Completed,
+                raw_watch_status: None,
                 watched_episodes: 238,
                 total_episodes: Some(238),
                 score: Some(8),

@@ -8,7 +8,7 @@ use shinden_to_anilist_core::{
         MatchView,
     },
     exporter::{
-        ExportExt,
+        WatchStatus,
         xml::{
             XmlExportError,
             XmlExporter,
@@ -96,7 +96,7 @@ impl SourceList {
 
     pub(crate) fn write_xml(
         &self,
-        matches: impl Iterator<Item = (AnimeId, AnimeId)>,
+        matches: impl Iterator<Item = (AnimeId, AnimeId, Option<WatchStatus>)>,
         writer: impl Write,
     ) -> Result<(), XmlExportError> {
         match self {
@@ -109,11 +109,11 @@ impl SourceList {
 
 fn write_xml<E>(
     source: &impl AnimeList<Entry = E>,
-    matches: impl Iterator<Item = (AnimeId, AnimeId)>,
+    matches: impl Iterator<Item = (AnimeId, AnimeId, Option<WatchStatus>)>,
     writer: impl Write,
 ) -> Result<(), XmlExportError>
 where
     E: ExportView + Send + Sync,
 {
-    source.export(&XmlExporter {}, matches, writer)
+    XmlExporter {}.export_with_statuses(source, matches, writer)
 }

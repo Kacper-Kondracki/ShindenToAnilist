@@ -195,6 +195,7 @@ pub(crate) struct SourceEntryDto {
     year: Option<i32>,
     episodes: Option<i32>,
     watch_status: i32,
+    raw_watch_status: Option<String>,
     watched_episodes: i32,
     score: Option<i32>,
     source_url: String,
@@ -389,6 +390,7 @@ pub(crate) struct AnimeIdPairDto {
 pub(crate) struct SourceIdPairDto {
     source_id: WireNumberDto,
     database_id: WireNumberDto,
+    watch_status: Option<i32>,
 }
 
 #[derive(Debug, Serialize)]
@@ -452,6 +454,7 @@ impl From<pb::SourceEntry> for SourceEntryDto {
             year: value.year,
             episodes: value.episodes,
             watch_status: value.watch_status,
+            raw_watch_status: value.raw_watch_status,
             watched_episodes: value.watched_episodes,
             score: value.score,
             source_url: value.source_url,
@@ -570,6 +573,7 @@ impl From<SourceIdPairDto> for pb::SourceIdPair {
         Self {
             source_id: value.source_id.into(),
             database_id: value.database_id.into(),
+            watch_status: value.watch_status,
         }
     }
 }

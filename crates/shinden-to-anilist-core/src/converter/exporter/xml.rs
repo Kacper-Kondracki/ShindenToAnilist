@@ -38,6 +38,8 @@ pub enum XmlExportError {
     /// A matched anime ID was not found in the source list.
     #[error("id {0} for {1} is out of index")]
     OutOfIndex(AnimeId, &'static str),
+    #[error("watch status is required for source entry {0}")]
+    UnresolvedWatchStatus(AnimeId),
 }
 
 /// Exports matched anime entries to MAL-compatible XML.
@@ -55,15 +57,34 @@ impl Exporter for XmlExporter {
         entries: impl Iterator<Item = (AnimeId, AnimeId)>,
         writer: impl Write,
     ) -> Result<(), Self::Error> {
+        self.export_with_statuses(anime_list, entries.map(|(id, db_id)| (id, db_id, None)), writer)
+    }
+}
+
+impl XmlExporter {
+    pub fn export_with_statuses(
+        &self,
+        anime_list: &impl AnimeList<Entry = impl ExportView>,
+        entries: impl Iterator<Item = (AnimeId, AnimeId, Option<WatchStatus>)>,
+        writer: impl Write,
+    ) -> Result<(), XmlExportError> {
         let mut list_root = ListRootXml {
             info: InfoXml { user_export_type: 1 },
             ..Default::default()
         };
-        for (id, db_id) in entries {
+        for (id, db_id, override_status) in entries {
             let entry = anime_list
                 .get(id)
                 .ok_or(XmlExportError::OutOfIndex(id, "anime list"))?;
-            list_root.anime.push(AnimeXml::from_export_view(entry, db_id));
+            let status = match entry.status() {
+                WatchStatus::Unknown => override_status.unwrap_or(WatchStatus::Unknown),
+                known => known,
+            };
+            let status =
+                AnimeStatus::from_watch_status(status).ok_or(XmlExportError::UnresolvedWatchStatus(id))?;
+            list_root
+                .anime
+                .push(AnimeXml::from_export_view(entry, db_id, status));
         }
         quick_xml::se::to_utf8_io_writer(writer, &list_root)?;
         Ok(())
@@ -93,15 +114,16 @@ enum AnimeStatus {
     PlanToWatch,
 }
 
-impl From<WatchStatus> for AnimeStatus {
-    fn from(value: WatchStatus) -> Self {
-        match value {
+impl AnimeStatus {
+    fn from_watch_status(value: WatchStatus) -> Option<Self> {
+        Some(match value {
+            WatchStatus::Unknown => return None,
             WatchStatus::Dropped => AnimeStatus::Dropped,
             WatchStatus::Completed => AnimeStatus::Completed,
             WatchStatus::Watching => AnimeStatus::Watching,
             WatchStatus::OnHold => AnimeStatus::OnHold,
             WatchStatus::PlanToWatch => AnimeStatus::PlanToWatch,
-        }
+        })
     }
 }
 
@@ -144,14 +166,14 @@ struct AnimeXml {
 }
 
 impl AnimeXml {
-    fn from_export_view(export: &impl ExportView, db_id: AnimeId) -> Self {
+    fn from_export_view(export: &impl ExportView, db_id: AnimeId, status: AnimeStatus) -> Self {
         Self {
             id: db_id,
             watched_episodes: export.watched_episodes(),
             start_date: export.start_date(),
             finish_date: export.finish_date(),
             score: export.score(),
-            status: export.status().into(),
+            status,
             update: 1,
             comments: export.comments().unwrap_or_default().to_compact_string(),
         }

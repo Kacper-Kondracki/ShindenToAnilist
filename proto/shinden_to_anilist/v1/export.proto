@@ -2,6 +2,8 @@ syntax = "proto3";
 
 package shinden_to_anilist.v1;
 
+import "shinden_to_anilist/v1/common.proto";
+
 message AnimeIdPair {
   uint64 shinden_id = 1;
   uint64 database_id = 2;
@@ -10,4 +12,5 @@ message AnimeIdPair {
 message SourceIdPair {
   uint64 source_id = 1;
   uint64 database_id = 2;
+  optional WatchStatus watch_status = 3;
 }

@@ -75,6 +75,7 @@ export type TauriSourceEntry = {
   watchedEpisodes: number;
   score?: number | null;
   sourceUrl: string;
+  rawWatchStatus?: string | null;
   malId?: WireNumberInput | null;
   coverId?: number | null;
   isFavourite?: boolean | null;
@@ -200,6 +201,7 @@ export function toSourceEntry(
     watchedEpisodes: entry.watchedEpisodes,
     score: entry.score ?? null,
     sourceUrl: entry.sourceUrl,
+    rawWatchStatus: entry.rawWatchStatus ?? null,
     malId: entry.malId == null ? null : toWireNumber(entry.malId),
     coverId: 'coverId' in entry ? (entry.coverId ?? null) : null,
     isFavourite: 'isFavourite' in entry ? (entry.isFavourite ?? false) : false
