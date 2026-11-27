@@ -28,8 +28,8 @@ use crate::{
     database,
     extractor::{
         ConsolidatedMetadata,
-        FINAL,
         TitleMetadata,
+        TitleOrdinal,
     },
     utils::ge_tol,
 };
@@ -293,47 +293,47 @@ pub mod scoring {
     /// number.  An exact match or both being "final" yields the highest
     /// score.
     pub fn score_season(metadata: &TitleMetadata, consolidated_metadata: ConsolidatedMetadata) -> f32 {
-        let (s_a, s_fin_a) = metadata
-            .season()
-            .map(|s| (s, s == FINAL))
-            .or(metadata.episode().map(|e| (e, e == FINAL)))
-            .unwrap_or((1.0, false));
-
-        let (s_b, s_fin_b) = consolidated_metadata
-            .season()
-            .map(|s| (s, consolidated_metadata.is_final_season()))
-            .or(metadata
-                .episode()
-                .map(|e| (e, consolidated_metadata.is_final_episode())))
-            .unwrap_or((1.0, false));
-
-        let (p_a, p_fin_a) = metadata.part().map(|p| (p, p == FINAL)).unwrap_or((1.0, false));
-        let (p_b, p_fin_b) = (
-            consolidated_metadata.part().unwrap_or(1.0),
+        let source_season = metadata.season().or(metadata.episode());
+        let candidate_season =
+            if consolidated_metadata.season().is_some() || consolidated_metadata.is_final_season() {
+                (
+                    consolidated_metadata.season(),
+                    consolidated_metadata.is_final_season(),
+                )
+            } else {
+                (
+                    consolidated_metadata.episode(),
+                    consolidated_metadata.is_final_episode(),
+                )
+            };
+        let candidate_part = (
+            consolidated_metadata.part(),
             consolidated_metadata.is_final_part(),
         );
 
-        let s_a = s_a as i32;
-        let s_b = s_b as i32;
-
-        let p_a = p_a as i32;
-        let p_b = p_b as i32;
-
         let mut score: f32 = 0.5;
-
-        if s_a == s_b || s_fin_a && s_fin_b {
+        if ordinal_agrees(source_season, candidate_season) {
             score += 0.5;
         } else {
             score -= 0.4;
         }
 
-        if p_a == p_b || p_fin_a && p_fin_b {
+        if ordinal_agrees(metadata.part(), candidate_part) {
             score += 0.3;
         } else {
             score -= 0.2;
         }
 
         score.clamp(0.0, 1.0)
+    }
+
+    fn ordinal_agrees(source: Option<TitleOrdinal>, (number, is_final): (Option<f32>, bool)) -> bool {
+        match source.unwrap_or(TitleOrdinal::Number(1.0)) {
+            TitleOrdinal::Final => is_final,
+            TitleOrdinal::Number(source) => number
+                .or((!is_final).then_some(1.0))
+                .is_some_and(|target| source as i32 == target as i32),
+        }
     }
 
     /// Scores year proximity.
