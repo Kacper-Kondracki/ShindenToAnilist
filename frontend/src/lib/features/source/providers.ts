@@ -32,9 +32,11 @@ type SourceProviderBehavior = {
 
 const animeZoneUserPattern =
   /^(?:https?:\/\/)?(?:www\.)?animezone\.pl\/user\/([^/?#]+)(?:\/(?:rated|watching|plans))?\/?(?:[?#].*)?$/i;
+const animeZoneProfilePattern =
+  /^(?:https?:\/\/)?(?:www\.)?animezone\.pl\/(?:(?:pl|en)\/)?profile\/([^/?#]+)(?:\/(?:list(?:\/(?:in-progress|planning|completed|on-hold|abandoned|rated))?|statistics|activity|favourite|achievements))?\/?(?:[?#].*)?$/i;
 const ogladajAnimeUserPattern =
   /^(?:https?:\/\/)?(?:www\.)?ogladajanime\.pl\/(?:anime_list|profile)\/(\d+)(?:\/[0-5])?\/?(?:[?#].*)?$/i;
-const usernamePattern = /^[A-Za-z0-9_-]+$/;
+const usernamePattern = /^[\p{L}\p{M}\p{N}_ -]+$/u;
 const numericUserIdPattern = /^\d+$/;
 
 const defaultProgressPolicy: SourceProviderProgressPolicy = {
@@ -91,7 +93,9 @@ const sourceProviderBehaviors = [
             manualOverrideScopeKey: `anime-zone:${username.toLowerCase()}`
           };
     },
-    hasExplicitUserUrl: (value) => animeZoneUserPattern.test(value.trim()),
+    hasExplicitUserUrl: (value) =>
+      animeZoneUserPattern.test(value.trim()) ||
+      animeZoneProfilePattern.test(value.trim()),
     progress: {
       debounceListPhaseMs: 250,
       isReady: (progress, options) =>
@@ -167,8 +171,16 @@ function parseAnimeZoneUsername(value: string) {
   const query = value.trim();
   if (!query) return null;
 
-  const urlMatch = query.match(animeZoneUserPattern);
-  const username = urlMatch?.[1] ?? query;
+  const urlMatch =
+    query.match(animeZoneProfilePattern) ?? query.match(animeZoneUserPattern);
+  let username = query;
+  if (urlMatch?.[1] !== undefined) {
+    try {
+      username = decodeURIComponent(urlMatch[1]);
+    } catch {
+      return null;
+    }
+  }
 
   return usernamePattern.test(username) ? username : null;
 }

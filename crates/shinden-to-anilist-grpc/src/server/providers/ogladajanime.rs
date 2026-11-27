@@ -5,8 +5,8 @@ use shinden_to_anilist_core::{
     providers::ogladajanime::{
         OgladajAnimeEntry,
         OgladajAnimeFetchEvent,
+        OgladajAnimeFetchOptions,
         OgladajAnimeList,
-        OgladajAnimeListLoad,
     },
     searcher::{
         Search,
@@ -41,16 +41,25 @@ pub(in crate::server) async fn fetch_source_list(
     user: &str,
     cancellation_token: CancellationToken,
     emit_progress: &mut impl FnMut(SourceFetchProgress) -> Result<(), ServiceError>,
-) -> Result<(SourceList, u64), ServiceError> {
+) -> Result<(SourceList, SourceFetchProgress), ServiceError> {
     let user_id = user.trim().parse::<u64>().map_err(|error| {
         ServiceError::caused_by(ErrorKind::InvalidSourceUser, "parse Oglądaj Anime user ID", error)
     })?;
 
-    let stream = OgladajAnimeList::stream_from_ogladajanime(
+    let database = service.database.load().get_arc();
+    let stream = OgladajAnimeList::stream_with_detail_filter(
         service.http_clients.ogladajanime.clone(),
         user_id.to_string(),
+        OgladajAnimeFetchOptions::default().fail_on_detail_error(false),
+        move |entries| {
+            super::scraped::uncertain_entries(
+                database,
+                OgladajAnimeList::from_entries(entries),
+                match_source_list,
+            )
+        },
     );
-    let (entries, total_entries) = collect_entries(
+    let (entries, progress) = collect_entries(
         SourceProvider::OgladajAnime,
         stream,
         cancellation_token,
@@ -59,7 +68,7 @@ pub(in crate::server) async fn fetch_source_list(
     .await?;
     Ok((
         SourceList::OgladajAnime(OgladajAnimeList::from_entries(entries)),
-        total_entries,
+        progress,
     ))
 }
 

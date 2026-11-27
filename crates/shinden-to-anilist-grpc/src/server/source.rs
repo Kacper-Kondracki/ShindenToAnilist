@@ -41,24 +41,24 @@ impl ShindenToAnilist {
                 result = providers::shinden::fetch_source_list(self, request, emit_progress) => result,
             },
             SourceProvider::AnimeZone => {
-                let (source, total_entries) = providers::animezone::fetch_source_list(
+                let (source, progress) = providers::animezone::fetch_source_list(
                     self,
                     &request.user,
-                    cancellation_token,
+                    cancellation_token.clone(),
                     &mut emit_progress,
                 )
                 .await?;
-                self.store_source_list(source, total_entries, emit_progress)
+                self.store_source_list(source, progress, &cancellation_token, emit_progress)
             },
             SourceProvider::OgladajAnime => {
-                let (source, total_entries) = providers::ogladajanime::fetch_source_list(
+                let (source, progress) = providers::ogladajanime::fetch_source_list(
                     self,
                     &request.user,
-                    cancellation_token,
+                    cancellation_token.clone(),
                     &mut emit_progress,
                 )
                 .await?;
-                self.store_source_list(source, total_entries, emit_progress)
+                self.store_source_list(source, progress, &cancellation_token, emit_progress)
             },
             SourceProvider::Unspecified => Err(ServiceError::new(
                 ErrorKind::InvalidSource,
@@ -70,39 +70,33 @@ impl ShindenToAnilist {
     pub(super) fn store_source_list(
         &self,
         source: SourceList,
-        total_entries: u64,
+        mut progress: SourceFetchProgress,
+        cancellation_token: &CancellationToken,
         mut emit_progress: impl FnMut(SourceFetchProgress) -> Result<(), ServiceError>,
     ) -> Result<FetchSourceListResponse, ServiceError> {
         let provider = source.provider();
-        emit_progress(source_progress(
-            provider,
-            SourceFetchPhase::Storing,
-            total_entries,
-            total_entries,
-            "",
-        ))?;
+        progress.phase = SourceFetchPhase::Storing.into();
+        emit_progress(progress.clone())?;
+
+        if cancellation_token.is_cancelled() {
+            return Err(ServiceError::new(
+                ErrorKind::Cancelled,
+                "source import cancelled before storing",
+            ));
+        }
 
         let total_entries = source.len() as u64;
         let source_version = self.source_list.store(source);
 
-        emit_progress(source_progress(
-            provider,
-            SourceFetchPhase::Done,
-            total_entries,
-            total_entries,
-            "",
-        ))?;
+        progress.phase = SourceFetchPhase::Done.into();
+        progress.current = total_entries;
+        progress.total = total_entries;
+        let _ = emit_progress(progress.clone());
 
         info!(?provider, source_version, total_entries, "source list fetched");
         Ok(FetchSourceListResponse {
             source_version,
-            progress: Some(source_progress(
-                provider,
-                SourceFetchPhase::Done,
-                total_entries,
-                total_entries,
-                "",
-            )),
+            progress: Some(progress),
             done: true,
         })
     }
@@ -263,5 +257,37 @@ pub(super) fn source_progress(
         current,
         total,
         latest_title: latest_title.into(),
+        recent_titles: Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn cancelled_scraped_import_keeps_the_previous_source() {
+        let service = ShindenToAnilist::new().unwrap();
+        let version = service.source_list.store(SourceList::AnimeZone(
+            shinden_to_anilist_core::providers::animezone::AnimeZoneList::from_entries([]),
+        ));
+        for provider in [SourceProvider::AnimeZone, SourceProvider::OgladajAnime] {
+            let token = CancellationToken::new();
+            token.cancel();
+            let result = service
+                .fetch_source_list_with_progress(
+                    FetchSourceListRequest {
+                        provider: provider.into(),
+                        user: "123".to_string(),
+                    },
+                    token,
+                    |_| Ok(()),
+                )
+                .await;
+            assert_eq!(result.unwrap_err().report().kind, i32::from(ErrorKind::Cancelled));
+            let source = service.source_list.load();
+            assert_eq!(source.version(), version);
+            assert_eq!(source.get().unwrap().provider(), SourceProvider::AnimeZone);
+        }
     }
 }

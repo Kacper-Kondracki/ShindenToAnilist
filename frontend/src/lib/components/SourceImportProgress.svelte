@@ -78,7 +78,7 @@
         <span>{controller.progressCountText}</span>
       </div>
       <div class="source-progress__recent-stream" role="log" aria-live="polite">
-        {#each controller.recentTitleRows as row (row.id)}
+        {#each controller.recentTitleRows as row}
           <div
             class="source-progress__recent-line"
             style:grid-row={row.gridRow}
@@ -416,6 +416,7 @@
     color: color-mix(in oklab, var(--color-base-content) 76%, transparent);
     font-size: 0.88rem;
     font-weight: 800;
+    font-variant-numeric: tabular-nums;
     line-height: 1;
   }
 
@@ -490,6 +491,12 @@
     border-radius: 999px;
     background-color: var(--source-entry-tone);
     opacity: 0.86;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .source-progress__fill {
+      transition: none;
+    }
   }
 
   @media (width <= 42rem) {

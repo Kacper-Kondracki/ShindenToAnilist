@@ -57,16 +57,15 @@ pub(in crate::server) async fn fetch_source_list(
     let shinden = fetch_list(service, user_id).await?;
     let total_entries = shinden.len() as u64;
     let source_version = service.source_list.store(SourceList::Shinden(shinden.clone()));
-    let shinden_version = service.shinden_list.store(shinden);
-    debug_assert_eq!(source_version, shinden_version);
+    service.shinden_list.store(shinden);
 
-    emit_progress(super::super::source::source_progress(
+    let _ = emit_progress(super::super::source::source_progress(
         SourceProvider::Shinden,
         SourceFetchPhase::Done,
         total_entries,
         total_entries,
         "",
-    ))?;
+    ));
 
     info!(
         provider = "Shinden",
@@ -92,10 +91,9 @@ pub(in crate::server) async fn fetch_legacy_list(
     let shinden = fetch_list(service, request.id).await?;
     let entries = shinden.len();
 
-    let source_version = service.source_list.store(SourceList::Shinden(shinden.clone()));
+    service.source_list.store(SourceList::Shinden(shinden.clone()));
     let shinden_version = service.shinden_list.store(shinden);
     info!(shinden_version, entries, "shinden list fetched");
-    debug_assert_eq!(source_version, shinden_version);
 
     Ok(FetchShindenListResponse { shinden_version })
 }

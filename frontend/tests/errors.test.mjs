@@ -496,6 +496,119 @@ test('desktop transports preserve failure kinds and developer diagnostics', asyn
   );
 
   await t.test(
+    'scraped imports use the database refreshed during fetch',
+    async (t) => {
+      let databaseVersion = 1n;
+      let databaseChecks = 0;
+      let activations = 0;
+      const tauri = {
+        transformCallback: () => 1,
+        invoke: async (command) => {
+          switch (command) {
+            case 'fetch_source_list':
+              assert.equal(databaseChecks, 1);
+              databaseVersion = 2n;
+              return { sourceVersion: '1' };
+            case 'get_source_full':
+              return { sourceVersion: '1', entries: [] };
+            case 'match_source_list':
+              return { sourceVersion: '1', databaseVersion: '2', results: [] };
+            case 'get_source_ids':
+              return { sourceVersion: '1', ids: [] };
+            default:
+              assert.fail(`Unexpected command: ${command}`);
+          }
+        }
+      };
+      globalThis.window = { __TAURI_INTERNALS__: tauri };
+      globalThis.__TAURI_INTERNALS__ = tauri;
+      t.after(() => {
+        delete globalThis.window;
+        delete globalThis.__TAURI_INTERNALS__;
+      });
+
+      const { createSourceImportController } = await vite.ssrLoadModule(
+        '/src/lib/features/source/sourceImportController.svelte.ts'
+      );
+      const controller = createSourceImportController({
+        animeData: { replaceSourceFull: () => {} },
+        workspace: {
+          activate: () => {
+            activations += 1;
+          }
+        },
+        notifications: {
+          success: () => {},
+          error: (_, message) => assert.fail(message)
+        },
+        waitForReadyDatabase: async () => {
+          databaseChecks += 1;
+          return { status: 'ready', info: { databaseVersion } };
+        },
+        applySavedShindenVerification: async () => {},
+        onShindenChallenge: () => assert.fail('Unexpected Shinden challenge')
+      });
+      const user = {
+        provider: 2,
+        user: 'example',
+        manualOverrideScopeKey: 'anime-zone:example'
+      };
+      assert.equal(
+        await controller.loadParsedSourceUser('anime-zone', 'example', user),
+        'loaded'
+      );
+      assert.equal(databaseChecks, 2);
+      assert.equal(activations, 1);
+    }
+  );
+
+  await t.test(
+    'a batch progress update displays the count and recent titles together',
+    async () => {
+      const { toSourceFetchProgress } = await vite.ssrLoadModule(
+        '/src/lib/api/mapping.ts'
+      );
+      const { createSourceImportProgressController } = await vite.ssrLoadModule(
+        '/src/lib/features/source/sourceImportProgressController.svelte.ts'
+      );
+      const { SourceFetchPhase, SourceFetchProgressSchema } =
+        await vite.ssrLoadModule(
+          '/src/lib/gen/shinden_to_anilist/v1/source_pb.ts'
+        );
+      const recentTitles = [
+        'Title 496',
+        'Title 497',
+        'Title 498',
+        'Title 499',
+        'Title 500'
+      ];
+      const update = {
+        provider: 2,
+        phase: SourceFetchPhase.FETCHING_DETAILS,
+        current: 500n,
+        total: 1000n,
+        latestTitle: recentTitles.at(-1),
+        recentTitles
+      };
+      for (const response of [
+        create(SourceFetchProgressSchema, update),
+        { ...update, current: '500', total: '1000' }
+      ]) {
+        const progress = { ...toSourceFetchProgress(response), startedAt: 0 };
+        const controller = createSourceImportProgressController({
+          getProviderLabel: () => 'AnimeZone',
+          getProgress: () => progress
+        });
+        assert.equal(controller.progressCountText, '500 / 1000');
+        assert.deepEqual(
+          controller.recentTitleRows.map(({ title }) => title),
+          recentTitles
+        );
+      }
+    }
+  );
+
+  await t.test(
     'rapid reopening cancels a context menu’s pending close',
     async (t) => {
       const { contextMenu, openContextMenu, closeContextMenu } =
@@ -526,6 +639,20 @@ test('desktop transports preserve failure kinds and developer diagnostics', asyn
       assert.equal(contextMenu.status, 'closed');
     }
   );
+
+  await t.test('AnimeZone accepts new and legacy profile links', async () => {
+    const { providerFromInput, parseSourceUser } = await vite.ssrLoadModule(
+      '/src/lib/features/source/providers.ts'
+    );
+    for (const url of [
+      'https://animezone.pl/pl/profile/JestemOtaku/list/rated?page=2',
+      'https://animezone.pl/en/profile/JestemOtaku',
+      'https://www.animezone.pl/user/JestemOtaku/rated'
+    ]) {
+      assert.equal(providerFromInput(url), 'anime-zone');
+      assert.equal(parseSourceUser('anime-zone', url).user, 'JestemOtaku');
+    }
+  });
 
   await t.test(
     'status review exports manual and fallback choices through Tauri',

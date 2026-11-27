@@ -26,12 +26,27 @@ pub(super) fn parse_list_page(
     let document = Html::parse_document(html);
     reject_private_list(path, &document)?;
 
-    let row_selector = selector("table#my_anime_table tbody tr[id^=\"anime_list_item_\"]");
+    let list_selector = selector("table#my_anime_table > tbody");
+    if document.select(&list_selector).next().is_none() {
+        return Err(OgladajAnimeError::Parse {
+            path: path.to_string(),
+            message: "anime list table or table body is missing".to_string(),
+        });
+    }
+
+    let row_selector = selector("table#my_anime_table > tbody > tr");
     let cell_selector = selector("td");
     let title_selector = selector("a[href^=\"/anime/\"]");
 
     let items = document
         .select(&row_selector)
+        .filter(|row| {
+            // Empty lists can show a placeholder that spans all columns.
+            row.value()
+                .id()
+                .is_some_and(|id| id.starts_with("anime_list_item_"))
+                || row.select(&cell_selector).nth(1).is_some()
+        })
         .map(|row| {
             let cells = row.select(&cell_selector).collect::<Vec<_>>();
             if cells.len() < 7 {
@@ -288,5 +303,47 @@ mod tests {
         let error = parse_list_page("/anime_list/547515", html).expect_err("private list should fail");
 
         assert!(matches!(error, OgladajAnimeError::PrivateList { .. }));
+    }
+
+    #[test]
+    fn rejects_page_without_list_table() {
+        let html = "<html><body><h1>Oglądaj Anime</h1></body></html>";
+
+        assert!(matches!(
+            parse_list_page("/anime_list/746170", html),
+            Err(OgladajAnimeError::Parse { .. })
+        ));
+    }
+
+    #[test]
+    fn rejects_data_rows_with_unrecognized_ids() {
+        let html = r#"
+            <table id="my_anime_table">
+                <tbody>
+                    <tr id="new_row_8717">
+                        <td>1</td>
+                        <td></td>
+                        <td><a href="/anime/killing-bites">Killing Bites</a></td>
+                        <td>Obejrzane</td>
+                        <td>8</td>
+                        <td>12/12</td>
+                        <td>TV</td>
+                    </tr>
+                </tbody>
+            </table>
+        "#;
+
+        assert!(matches!(
+            parse_list_page("/anime_list/746170", html),
+            Err(OgladajAnimeError::Parse { .. })
+        ));
+    }
+
+    #[test]
+    fn accepts_an_empty_list_table() {
+        let html = r#"<table id="my_anime_table"><tbody></tbody></table>"#;
+        let (items, _) = parse_list_page("/anime_list/746170", html).unwrap();
+
+        assert!(items.is_empty());
     }
 }

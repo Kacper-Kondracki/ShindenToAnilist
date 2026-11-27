@@ -93,10 +93,10 @@ impl From<&animezone::AnimeZoneEntry> for SourceEntry {
             year: value.year(),
             episodes: value.episodes(),
             watch_status: value.watch_status().conv::<WatchStatus>().into(),
-            raw_watch_status: None,
+            raw_watch_status: value.raw_watch_status().map(str::to_owned),
             watched_episodes: ExportView::watched_episodes(value),
             score: value.score(),
-            source_url: format!("https://www.animezone.pl/anime/{}", value.slug()),
+            source_url: format!("https://animezone.pl/pl/series/{}", value.slug()),
             mal_id: value.mal_id(),
         }
     }

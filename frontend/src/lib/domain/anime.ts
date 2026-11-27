@@ -189,6 +189,7 @@ export type SourceImportProgress = {
   current: number;
   total: number;
   latestTitle: string;
+  recentTitles?: string[];
   startedAt: number;
 };
 

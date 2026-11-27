@@ -8,10 +8,6 @@ use compact_str::{
     CompactString,
     ToCompactString,
 };
-use futures_util::{
-    StreamExt,
-    stream,
-};
 use governor::{
     DefaultDirectRateLimiter,
     Quota,
@@ -29,7 +25,6 @@ use reqwest::{
 };
 use scraper::{
     ElementRef,
-    Html,
     Selector,
 };
 use tracing::debug;
@@ -108,6 +103,17 @@ impl ScrapeClient {
     pub(crate) async fn get_html(&self, path: &str) -> Result<String, RetryExhausted> {
         self.request_html(path, |client, url| {
             client.get(url).header(USER_AGENT, DEFAULT_USER_AGENT)
+        })
+        .await
+    }
+
+    pub(crate) async fn post_json(
+        &self,
+        path: &str,
+        body: &serde_json::Value,
+    ) -> Result<String, RetryExhausted> {
+        self.request_html(path, |client, url| {
+            client.post(url).header(USER_AGENT, DEFAULT_USER_AGENT).json(body)
         })
         .await
     }
@@ -208,22 +214,8 @@ pub(crate) fn element_text(element: ElementRef<'_>) -> CompactString {
         .to_compact_string()
 }
 
-pub(crate) fn select_text(element: ElementRef<'_>, selector: &Selector) -> Option<CompactString> {
-    element.select(selector).next().map(element_text)
-}
-
 pub(crate) fn attr(element: ElementRef<'_>, name: &str) -> Option<CompactString> {
     element.value().attr(name).map(|value| value.to_compact_string())
-}
-
-pub(crate) fn discover_page_count(document: &Html) -> usize {
-    let selector = selector("ul.pagination a[href*=\"page=\"]");
-    document
-        .select(&selector)
-        .filter_map(|element| attr(element, "href"))
-        .filter_map(|href| query_page(&href))
-        .max()
-        .unwrap_or(1)
 }
 
 pub(crate) fn extract_mal_id(url: &str) -> Option<AnimeId> {
@@ -232,104 +224,6 @@ pub(crate) fn extract_mal_id(url: &str) -> Option<AnimeId> {
     let digits: String = url[start..].chars().take_while(|c| c.is_ascii_digit()).collect();
 
     (!digits.is_empty()).then(|| digits.parse().ok()).flatten()
-}
-
-pub(crate) trait ScrapedListProvider {
-    type Section: Copy + Send + Sync;
-    type ListItem: Send;
-    type Detail: Send;
-    type Error;
-
-    fn section_path(username: &str, section: Self::Section, page: usize) -> String;
-    fn detail_path(item: &Self::ListItem) -> String;
-    fn parse_list(
-        path: &str,
-        section: Self::Section,
-        html: &str,
-    ) -> Result<(Vec<Self::ListItem>, usize), Self::Error>;
-    fn parse_detail(path: &str, html: &str) -> Result<Self::Detail, Self::Error>;
-}
-
-pub(crate) async fn collect_scraped_list_items<P>(
-    client: &ScrapeClient,
-    username: &str,
-    sections: Vec<P::Section>,
-) -> Result<Vec<P::ListItem>, P::Error>
-where
-    P: ScrapedListProvider,
-    P::Error: From<RetryExhausted> + fmt::Display,
-{
-    let mut items = Vec::new();
-
-    for section in sections {
-        let first_path = P::section_path(username, section, 1);
-        let first_html = client.get_html(&first_path).await?;
-        let (mut page_items, page_count) = P::parse_list(&first_path, section, &first_html).inspect_err(
-            |error| debug!(path = %first_path, error = %error, "source list page parse failed"),
-        )?;
-        items.append(&mut page_items);
-
-        for page in 2..=page_count {
-            let path = P::section_path(username, section, page);
-            let html = client.get_html(&path).await?;
-            let (mut page_items, _) = P::parse_list(&path, section, &html)
-                .inspect_err(|error| debug!(%path, page, error = %error, "source list page parse failed"))?;
-            items.append(&mut page_items);
-        }
-    }
-
-    Ok(items)
-}
-
-pub(crate) fn fetch_scraped_details<P>(
-    client: ScrapeClient,
-    items: Vec<P::ListItem>,
-    options: ScrapeOptions,
-) -> impl futures_util::Stream<Item = Result<(P::ListItem, Option<P::Detail>), P::Error>> + Send
-where
-    P: ScrapedListProvider,
-    P::ListItem: 'static,
-    P::Detail: 'static,
-    P::Error: From<RetryExhausted> + fmt::Display + Send + 'static,
-{
-    stream::iter(items.into_iter().map(move |item| {
-        let client = client.clone();
-        async move {
-            let path = P::detail_path(&item);
-            let detail = match client.get_html(&path).await {
-                Ok(html) => match P::parse_detail(&path, &html) {
-                    Ok(detail) => Some(detail),
-                    Err(error) if options.fail_on_detail_error => {
-                        debug!(%path, error = %error, "source detail page parse failed");
-                        return Err(error);
-                    },
-                    Err(error) => {
-                        debug!(%path, error = %error, "source detail page parse failed; continuing without detail");
-                        None
-                    },
-                },
-                Err(error) if options.fail_on_detail_error => {
-                    debug!(%path, error = %error, "source detail page request failed");
-                    return Err(error.into());
-                },
-                Err(error) => {
-                    debug!(%path, error = %error, "source detail page request failed; continuing without detail");
-                    None
-                },
-            };
-
-            Ok((item, detail))
-        }
-    }))
-    .buffer_unordered(options.max_concurrent_detail_requests)
-}
-
-fn query_page(url: &str) -> Option<usize> {
-    let query = url.split_once('?')?.1;
-    query.split('&').find_map(|part| {
-        let (key, value) = part.split_once('=')?;
-        (key == "page").then(|| value.parse().ok()).flatten()
-    })
 }
 
 fn non_zero(value: u32) -> NonZeroU32 {

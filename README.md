@@ -64,10 +64,8 @@ Gotowe paczki aplikacji są publikowane na stronie wydań:
 6. Eksportuje wybrane dopasowania do pliku XML.
 
 > [!IMPORTANT]
-> Wczytywanie list jest dostępne dla Shindena, AnimeZone i Oglądaj Anime. AnimeZone oraz Oglądaj
-> Anime są pobierane przez scrapowanie stron, więc działają wolniej niż Shinden; Oglądaj Anime ma
-> też ostre limity zapytań. Aplikacja wyciąga bezpośrednie linki do MAL-a tam, gdzie źródło je
-> udostępnia, co ogranicza ręczne dopasowywanie.
+> Import z Oglądaj Anime może potrwać dłużej przez limity zapytań. Jeśli źródło podaje linki do
+> MAL-a, aplikacja korzysta z nich przy dopasowywaniu.
 
 ## Import eksportu
 

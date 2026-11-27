@@ -149,6 +149,16 @@ export function createSourceImportController({
         return 'cancelled';
       }
 
+      if (provider !== 'shinden') {
+        const initialDatabaseState = await waitForReadyDatabase();
+        if (activeRequestId !== requestId) {
+          return 'cancelled';
+        }
+        if (initialDatabaseState.status !== 'ready') {
+          return failImport(databaseFailureMessage(initialDatabaseState));
+        }
+      }
+
       const fetchStartedAt = performance.now();
       fetchingSource = true;
       const fetchedList = await fetchSourceList(
@@ -164,6 +174,7 @@ export function createSourceImportController({
             current: progress.current,
             total: progress.total,
             latestTitle: progress.latestTitle,
+            recentTitles: progress.recentTitles,
             startedAt
           };
 
@@ -196,14 +207,7 @@ export function createSourceImportController({
       }
 
       if (readyDatabaseState.status !== 'ready') {
-        return failImport(
-          readyDatabaseState.status === 'error'
-            ? readyDatabaseState.message
-            : userErrorMessage(
-                new AppFailure(ErrorKind.DATABASE_NOT_LOADED),
-                ''
-              )
-        );
+        return failImport(databaseFailureMessage(readyDatabaseState));
       }
 
       const sourceFull = await getSourceFull();
@@ -444,6 +448,14 @@ export function createSourceImportController({
     startPreview,
     stopPreview
   };
+}
+
+function databaseFailureMessage(
+  state: Exclude<DatabaseState, { status: 'ready' }>
+) {
+  return state.status === 'error'
+    ? state.message
+    : userErrorMessage(new AppFailure(ErrorKind.DATABASE_NOT_LOADED), '');
 }
 
 function assertConsistentWorkspaceVersions(

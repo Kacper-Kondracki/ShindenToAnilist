@@ -1,9 +1,6 @@
 use ambassador::Delegate;
 use chrono::NaiveDate;
-use compact_str::{
-    CompactString,
-    ToCompactString,
-};
+use compact_str::CompactString;
 use indexmap::IndexMap;
 use rayon::prelude::*;
 use serde::{
@@ -57,24 +54,22 @@ pub struct AnimeZoneEntry {
     pub(super) year: Option<i32>,
     pub(super) episodes: Option<i32>,
     pub(super) watch_status: WatchStatus,
-    pub(super) section: AnimeZoneSection,
+    pub(super) watched_episodes: i32,
+    pub(super) raw_watch_status: Option<CompactString>,
     pub(super) score: Option<i32>,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, Eq, PartialEq)]
-pub enum AnimeZoneSection {
-    Rated,
-    Watching,
-    Plans,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct AnimeZoneListItem {
-    pub(super) section: AnimeZoneSection,
+    pub(super) watch_status: WatchStatus,
+    pub(super) watched_episodes: i32,
+    pub(super) raw_watch_status: Option<CompactString>,
+    pub(super) alternative_title: Option<CompactString>,
+    pub(super) anime_type: Option<AnimeType>,
+    pub(super) episodes: Option<i32>,
     pub(super) slug: CompactString,
     pub(super) title: CompactString,
     pub(super) score: Option<i32>,
-    pub(super) site_status: Option<AnimeStatus>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -92,15 +87,7 @@ impl AnimeZoneList {
         let mut map = IndexMap::new();
 
         for entry in entries {
-            map.entry(entry.id)
-                .and_modify(|existing: &mut AnimeZoneEntry| {
-                    if entry.section.precedence() > existing.section.precedence() {
-                        *existing = entry.clone();
-                    } else {
-                        existing.merge_missing_detail(&entry);
-                    }
-                })
-                .or_insert(entry);
+            map.entry(entry.id).or_insert(entry);
         }
 
         map.sort_unstable_keys();
@@ -131,7 +118,7 @@ impl AnimeZoneEntry {
     pub fn year(&self) -> Option<i32> { self.year }
     pub fn episodes(&self) -> Option<i32> { self.episodes }
     pub fn watch_status(&self) -> WatchStatus { self.watch_status }
-    pub fn section(&self) -> AnimeZoneSection { self.section }
+    pub fn raw_watch_status(&self) -> Option<&str> { self.raw_watch_status.as_deref() }
     pub fn score(&self) -> Option<i32> { self.score }
 
     pub(super) fn from_scraped(item: AnimeZoneListItem, detail: Option<AnimeZoneDetail>) -> Self {
@@ -145,56 +132,16 @@ impl AnimeZoneEntry {
             title: item.title,
             normalized_title,
             metadata,
-            alternative_title: detail.alternative_title,
+            alternative_title: item.alternative_title.or(detail.alternative_title),
             mal_id: detail.mal_id,
-            anime_status: detail.anime_status.or(item.site_status),
-            anime_type: detail.anime_type,
+            anime_status: detail.anime_status,
+            anime_type: item.anime_type.or(detail.anime_type),
             year: detail.year,
-            episodes: detail.episodes,
-            watch_status: item.section.watch_status(),
-            section: item.section,
+            episodes: item.episodes.or(detail.episodes),
+            watch_status: item.watch_status,
+            watched_episodes: item.watched_episodes,
+            raw_watch_status: item.raw_watch_status,
             score: item.score,
-        }
-    }
-
-    fn merge_missing_detail(&mut self, other: &Self) {
-        self.alternative_title = self
-            .alternative_title
-            .clone()
-            .or_else(|| other.alternative_title.clone());
-        self.mal_id = self.mal_id.or(other.mal_id);
-        self.anime_status = self.anime_status.or(other.anime_status);
-        self.anime_type = self.anime_type.or(other.anime_type);
-        self.year = self.year.or(other.year);
-        self.episodes = self.episodes.or(other.episodes);
-        self.score = self.score.or(other.score);
-    }
-}
-
-impl AnimeZoneSection {
-    pub const fn default_sections() -> &'static [Self; 3] { &[Self::Rated, Self::Watching, Self::Plans] }
-
-    pub const fn path_segment(self) -> &'static str {
-        match self {
-            Self::Rated => "rated",
-            Self::Watching => "watching",
-            Self::Plans => "plans",
-        }
-    }
-
-    pub const fn watch_status(self) -> WatchStatus {
-        match self {
-            Self::Rated => WatchStatus::Completed,
-            Self::Watching => WatchStatus::Watching,
-            Self::Plans => WatchStatus::PlanToWatch,
-        }
-    }
-
-    const fn precedence(self) -> u8 {
-        match self {
-            Self::Rated => 3,
-            Self::Watching => 2,
-            Self::Plans => 1,
         }
     }
 }
@@ -210,12 +157,7 @@ impl MatchView for AnimeZoneEntry {
 }
 
 impl ExportView for AnimeZoneEntry {
-    fn watched_episodes(&self) -> i32 {
-        match self.watch_status {
-            WatchStatus::Completed => self.episodes.unwrap_or_default(),
-            _ => 0,
-        }
-    }
+    fn watched_episodes(&self) -> i32 { self.watched_episodes }
 
     fn start_date(&self) -> Option<NaiveDate> { None }
     fn finish_date(&self) -> Option<NaiveDate> { None }
@@ -223,16 +165,11 @@ impl ExportView for AnimeZoneEntry {
     fn status(&self) -> WatchStatus { self.watch_status }
 }
 
-fn animezone_id(slug: &str) -> AnimeId {
+pub(super) fn animezone_id(slug: &str) -> AnimeId {
     let digest = Sha256::digest(slug.as_bytes());
     AnimeId::from_be_bytes(
         digest[..8]
             .try_into()
             .expect("sha256 digest always has at least eight bytes"),
     )
-}
-
-pub(super) fn clean_cell_text(value: &str) -> Option<CompactString> {
-    let value = value.trim();
-    (!value.is_empty() && !value.eq_ignore_ascii_case("brak")).then(|| value.to_compact_string())
 }

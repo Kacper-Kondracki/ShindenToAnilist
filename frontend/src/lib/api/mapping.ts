@@ -134,6 +134,7 @@ export type SourceFetchProgress = {
   current: number;
   total: number;
   latestTitle: string;
+  recentTitles: string[];
 };
 
 export type TauriSourceFetchProgress = {
@@ -142,6 +143,7 @@ export type TauriSourceFetchProgress = {
   current: WireNumberInput;
   total: WireNumberInput;
   latestTitle: string;
+  recentTitles?: string[];
 };
 
 export function toDatabaseInfo(input: {
@@ -287,7 +289,8 @@ export function toSourceFetchProgress(
     phase: progress.phase,
     current: toSafeNumber(progress.current),
     total: toSafeNumber(progress.total),
-    latestTitle: progress.latestTitle
+    latestTitle: progress.latestTitle,
+    recentTitles: progress.recentTitles ?? []
   };
 }
 

@@ -5,13 +5,9 @@ import { SourceFetchPhase } from '../../gen/shinden_to_anilist/v1/source_pb';
 
 const recentTitleCount = 5;
 
-type RecentTitle = {
-  id: number;
+type RecentTitleRow = {
   title: string;
   tone: string;
-};
-
-type RecentTitleRow = RecentTitle & {
   gridRow: number;
 };
 
@@ -28,12 +24,10 @@ export function createSourceImportProgressController(
   input: SourceImportProgressControllerInput
 ) {
   let now = $state(performance.now());
-  let recentTitles = $state<RecentTitle[]>([]);
+  let legacyTitles = $state<string[]>([]);
   let lastProgressKey = '';
   let lastRecordedStep = -1;
   let lastRecordedTitle = '';
-  let recentTitleId = 0;
-
   let progress = $derived.by(() => input.getProgress());
   let progressPercent = $derived(getProgressPercent(progress));
   let elapsedSeconds = $derived(
@@ -45,13 +39,20 @@ export function createSourceImportProgressController(
   let progressCountText = $derived(getProgressCountText(progress));
   let progressTone = $derived(getProgressTone(progressPercent));
   let elapsedText = $derived(formatElapsed(elapsedSeconds));
-  let recentTitleRows = $derived.by((): RecentTitleRow[] =>
-    recentTitles.slice(-recentTitleCount).map((row, index, rows) => ({
-      ...row,
+  let recentTitleRows = $derived.by((): RecentTitleRow[] => {
+    if (progress === null) return [];
+
+    const titles = progress.recentTitles?.length
+      ? progress.recentTitles
+      : legacyTitles;
+    const rows = titles.slice(-recentTitleCount);
+    return rows.map((title, index) => ({
+      title,
+      tone: getProgressTone(progressPercent),
       gridRow: recentTitleCount - rows.length + index + 1
-    }))
-  );
-  let hasRecentTitles = $derived(recentTitles.length > 0);
+    }));
+  });
+  let hasRecentTitles = $derived(recentTitleRows.length > 0);
 
   $effect(() => {
     const interval = window.setInterval(() => {
@@ -76,6 +77,7 @@ export function createSourceImportProgressController(
     const latestTitle = progress.latestTitle.trim();
 
     if (
+      progress.recentTitles?.length ||
       latestTitle === '' ||
       (progress.current === lastRecordedStep &&
         latestTitle === lastRecordedTitle)
@@ -83,27 +85,19 @@ export function createSourceImportProgressController(
       return;
     }
 
-    recentTitleId += 1;
-    recentTitles = untrack(() =>
-      [
-        ...recentTitles,
-        {
-          id: recentTitleId,
-          title: latestTitle,
-          tone: getProgressTone(getProgressPercent(progress))
-        }
-      ].slice(-recentTitleCount)
-    );
     lastRecordedStep = progress.current;
     lastRecordedTitle = latestTitle;
+
+    legacyTitles = untrack(() =>
+      [...legacyTitles, latestTitle].slice(-recentTitleCount)
+    );
   });
 
   function resetRecentTitles(nextProgressKey = '') {
-    recentTitles = [];
+    legacyTitles = [];
     lastProgressKey = nextProgressKey;
     lastRecordedStep = -1;
     lastRecordedTitle = '';
-    recentTitleId = 0;
   }
 
   return {

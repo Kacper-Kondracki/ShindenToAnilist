@@ -1,4 +1,7 @@
-use std::io;
+use std::{
+    collections::HashSet,
+    io,
+};
 
 use bon::Builder;
 use futures_util::{
@@ -15,22 +18,20 @@ use thiserror::Error;
 pub use self::models::*;
 use self::{
     detail_page::parse_detail_page,
-    list_page::parse_list_page,
+    list_page::fetch_list,
 };
 use super::scraping::{
     RetryExhausted,
     ScrapeClient,
     ScrapeOptions,
-    ScrapedListProvider,
-    collect_scraped_list_items,
-    fetch_scraped_details,
 };
+use crate::converter::common::AnimeId;
 
 mod detail_page;
 mod list_page;
 pub mod models;
 
-const DEFAULT_BASE_URL: &str = "https://www.animezone.pl";
+const DEFAULT_BASE_URL: &str = "https://animezone.pl";
 
 pub trait AnimeZoneListLoad {
     fn get_from_animezone(
@@ -58,9 +59,7 @@ pub trait AnimeZoneListLoad {
 pub struct AnimeZoneFetchOptions {
     #[builder(default = DEFAULT_BASE_URL.to_string())]
     base_url: String,
-    #[builder(default = AnimeZoneSection::default_sections().to_vec())]
-    sections: Vec<AnimeZoneSection>,
-    #[builder(default = 120)]
+    #[builder(default = 5)]
     requests_per_second: u32,
     #[builder(default = 5)]
     burst_size: u32,
@@ -81,11 +80,6 @@ impl AnimeZoneFetchOptions {
 
     pub fn base_url(mut self, base_url: impl Into<String>) -> Self {
         self.base_url = base_url.into();
-        self
-    }
-
-    pub fn sections(mut self, sections: impl Into<Vec<AnimeZoneSection>>) -> Self {
-        self.sections = sections.into();
         self
     }
 
@@ -201,6 +195,12 @@ pub enum AnimeZoneError {
         #[source]
         source: reqwest::Error,
     },
+    #[error("AnimeZone profile list was not found")]
+    ListNotFound,
+    #[error("AnimeZone profile list changed during pagination")]
+    ListChanged,
+    #[error("AnimeZone profile list is private")]
+    PrivateList,
     #[error("animezone parse error at {path}: {message}")]
     Parse {
         path: String,
@@ -215,36 +215,6 @@ impl From<RetryExhausted> for AnimeZoneError {
             attempts: error.attempts,
             source: error.source,
         }
-    }
-}
-
-struct AnimeZoneProvider;
-
-impl ScrapedListProvider for AnimeZoneProvider {
-    type Section = AnimeZoneSection;
-    type ListItem = AnimeZoneListItem;
-    type Detail = AnimeZoneDetail;
-    type Error = AnimeZoneError;
-
-    fn section_path(username: &str, section: Self::Section, page: usize) -> String {
-        match page {
-            1 => format!("/user/{}/{}", username, section.path_segment()),
-            page => format!("/user/{}/{}?page={}", username, section.path_segment(), page),
-        }
-    }
-
-    fn detail_path(item: &Self::ListItem) -> String { format!("/anime/{}", item.slug) }
-
-    fn parse_list(
-        path: &str,
-        section: Self::Section,
-        html: &str,
-    ) -> Result<(Vec<Self::ListItem>, usize), Self::Error> {
-        parse_list_page(path, section, html)
-    }
-
-    fn parse_detail(path: &str, html: &str) -> Result<Self::Detail, Self::Error> {
-        parse_detail_page(path, html)
     }
 }
 
@@ -275,37 +245,124 @@ impl AnimeZoneListLoad for AnimeZoneList {
         username: impl Into<String> + Send,
         options: AnimeZoneFetchOptions,
     ) -> AnimeZoneFetchStream {
-        let username = username.into();
+        Self::stream_with_detail_filter(client, username.into(), options, |entries| async move {
+            entries.into_iter().map(|entry| entry.id()).collect()
+        })
+    }
+}
+
+impl AnimeZoneList {
+    pub fn stream_with_detail_filter<F>(
+        client: Client,
+        username: String,
+        options: AnimeZoneFetchOptions,
+        select_details: impl FnOnce(Vec<AnimeZoneEntry>) -> F + Send + 'static,
+    ) -> AnimeZoneFetchStream
+    where
+        F: Future<Output = HashSet<AnimeId>> + Send + 'static,
+    {
         let scrape = options.scrape_options();
-        let scrape_client = ScrapeClient::new(client, options.base_url, scrape);
+        let client = ScrapeClient::new(client, options.base_url, scrape);
 
         stream::once(async move {
-            let items =
-                collect_scraped_list_items::<AnimeZoneProvider>(&scrape_client, &username, options.sections)
-                    .await?;
-            Ok((scrape_client, items, scrape))
+            let items = fetch_list(&client, &username).await?;
+            let base_entries = items
+                .iter()
+                .cloned()
+                .map(|item| AnimeZoneEntry::from_scraped(item, None))
+                .collect();
+            let detail_ids = select_details(base_entries).await;
+            Ok((client, items, detail_ids))
         })
-        .flat_map(|result: Result<_, AnimeZoneError>| -> AnimeZoneFetchStream {
-            match result {
-                Ok((scrape_client, items, scrape)) => {
-                    let total_entries = items.len();
-                    let started =
-                        stream::once(async move { Ok(AnimeZoneFetchEvent::Started { total_entries }) });
-                    let entries = fetch_scraped_details::<AnimeZoneProvider>(scrape_client, items, scrape)
-                        .enumerate()
-                        .map(move |(index, result)| {
-                            result.map(|(item, detail)| AnimeZoneFetchEvent::Entry {
-                                current: index + 1,
-                                total_entries,
-                                entry: AnimeZoneEntry::from_scraped(item, detail),
-                            })
-                        });
-
-                    started.chain(entries).boxed()
-                },
-                Err(error) => stream::once(async move { Err(error) }).boxed(),
-            }
+        .flat_map(move |result: Result<_, AnimeZoneError>| -> AnimeZoneFetchStream {
+            let (client, items, detail_ids) = match result {
+                Ok(value) => value,
+                Err(error) => return stream::once(async move { Err(error) }).boxed(),
+            };
+            let total_entries = items.len();
+            let started = stream::once(async move { Ok(AnimeZoneFetchEvent::Started { total_entries }) });
+            let entries = stream::iter(items)
+                .map(move |item| {
+                    let client = client.clone();
+                    let lookup = detail_ids.contains(&models::animezone_id(&item.slug));
+                    async move { fetch_entry(&client, item, lookup, scrape.fail_on_detail_error).await }
+                })
+                .buffer_unordered(scrape.max_concurrent_detail_requests)
+                .enumerate()
+                .map(move |(index, entry)| {
+                    entry.map(|entry| AnimeZoneFetchEvent::Entry {
+                        current: index + 1,
+                        total_entries,
+                        entry,
+                    })
+                });
+            started.chain(entries).boxed()
         })
         .boxed()
+    }
+}
+
+async fn fetch_entry(
+    client: &ScrapeClient,
+    item: AnimeZoneListItem,
+    lookup: bool,
+    fail_on_detail_error: bool,
+) -> Result<AnimeZoneEntry, AnimeZoneError> {
+    if !lookup {
+        return Ok(AnimeZoneEntry::from_scraped(item, None));
+    }
+
+    let path = format!("/pl/series/{}", item.slug);
+    let result = match client.get_html(&path).await {
+        Ok(html) => parse_detail_page(&path, &html),
+        Err(error) => Err(error.into()),
+    };
+    let detail = match result {
+        Ok(detail) => Some(detail),
+        Err(error) if fail_on_detail_error => return Err(error),
+        Err(error) => {
+            tracing::debug!(%error, %path, "AnimeZone details unavailable");
+            None
+        },
+    };
+    Ok(AnimeZoneEntry::from_scraped(item, detail))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::converter::exporter::WatchStatus;
+
+    #[tokio::test]
+    async fn detail_lookup_is_selective_and_can_fail_without_losing_the_entry() {
+        let client = ScrapeClient::new(
+            Client::new(),
+            "http://[",
+            ScrapeOptions {
+                request_attempts: 1,
+                ..ScrapeOptions::default()
+            },
+        );
+        let item = AnimeZoneListItem {
+            title: "Example".into(),
+            slug: "example".into(),
+            watch_status: WatchStatus::Watching,
+            watched_episodes: 3,
+            raw_watch_status: None,
+            alternative_title: None,
+            anime_type: None,
+            episodes: Some(12),
+            score: Some(8),
+        };
+
+        let skipped = fetch_entry(&client, item.clone(), false, true).await.unwrap();
+        let required_detail = fetch_entry(&client, item.clone(), true, true).await;
+        assert!(matches!(
+            required_detail,
+            Err(AnimeZoneError::RetryExhausted { .. })
+        ));
+        let optional_detail = fetch_entry(&client, item, true, false).await.unwrap();
+        assert_eq!(skipped, optional_detail);
+        assert_eq!(optional_detail.score(), Some(8));
     }
 }

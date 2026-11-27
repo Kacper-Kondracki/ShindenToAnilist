@@ -265,6 +265,9 @@ impl From<AnimeZoneError> for ServiceError {
             AnimeZoneError::RetryExhausted { source, .. } => {
                 (ErrorKind::AnimeZoneRetryExhausted, source.status())
             },
+            AnimeZoneError::ListNotFound => (ErrorKind::SourceListNotFound, None),
+            AnimeZoneError::ListChanged => (ErrorKind::SourceListChanged, None),
+            AnimeZoneError::PrivateList => (ErrorKind::SourceListPrivate, None),
             AnimeZoneError::Parse { .. } => (ErrorKind::AnimeZoneParse, None),
         };
         Self::caused_by(kind, "fetch AnimeZone list", error).with_http_status(status)

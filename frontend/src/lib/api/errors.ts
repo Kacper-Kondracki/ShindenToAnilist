@@ -79,7 +79,7 @@ const messages: Partial<Record<ErrorKind, string>> = {
   [ErrorKind.DATABASE_CHANGED]:
     'Baza anime zmieniła się podczas wczytywania. Spróbuj ponownie.',
   [ErrorKind.SOURCE_LIST_CHANGED]:
-    'Lista zmieniła się podczas dopasowywania. Wczytaj ją ponownie.',
+    'Lista zmieniła się w trakcie operacji. Wczytaj ją ponownie.',
   [ErrorKind.DATABASE_IO]:
     'Nie udało się odczytać lub zapisać lokalnej bazy anime. Sprawdź, czy na dysku jest wolne miejsce.',
   [ErrorKind.DATABASE_SIDECAR_IO]:

@@ -1,107 +1,79 @@
-use scraper::{
-    ElementRef,
-    Html,
-};
+use scraper::Html;
+use serde::Deserialize;
 
 use super::{
+    AnimeZoneDetail,
     AnimeZoneError,
-    list_page::parse_polish_status,
-    models::{
-        AnimeZoneDetail,
-        clean_cell_text,
-    },
 };
-use crate::converter::{
-    database::AnimeType,
-    providers::scraping::{
-        attr,
-        element_text,
-        extract_mal_id,
-        selector,
-    },
+use crate::converter::providers::scraping::{
+    extract_mal_id,
+    selector,
 };
+
+#[derive(Deserialize)]
+struct StructuredData {
+    #[serde(rename = "@graph")]
+    graph: Vec<SeriesMetadata>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SeriesMetadata {
+    #[serde(rename = "@id")]
+    id: Option<String>,
+    #[serde(default)]
+    same_as: Vec<String>,
+    date_published: Option<String>,
+    number_of_episodes: Option<i32>,
+}
 
 pub(super) fn parse_detail_page(path: &str, html: &str) -> Result<AnimeZoneDetail, AnimeZoneError> {
     let document = Html::parse_document(html);
-    let mal_selector = selector("a.mal-link[href*=\"myanimelist.net/anime/\"]");
-    let table_row_selector = selector("table tr");
-    let cell_selector = selector("td");
-    let episode_row_selector = selector("table.episodes tbody tr");
-
-    let mal_id = document
-        .select(&mal_selector)
-        .find_map(|element| attr(element, "href"))
-        .and_then(|href| extract_mal_id(&href));
-
-    let mut detail = AnimeZoneDetail {
-        mal_id,
-        episodes: count_episode_rows(&document, &episode_row_selector),
-        ..AnimeZoneDetail::default()
-    };
-
-    for row in document.select(&table_row_selector) {
-        let cells = row.select(&cell_selector).collect::<Vec<_>>();
-        if cells.len() < 2 {
-            continue;
-        }
-
-        let label = element_text(cells[0]);
-        let value = element_text(cells[1]);
-        merge_labeled_value(&mut detail, &label, &value);
-    }
-
-    if detail.mal_id.is_none() && detail.alternative_title.is_none() && detail.year.is_none() {
-        return Err(AnimeZoneError::Parse {
+    let scripts = selector("script[type=\"application/ld+json\"]");
+    let entity_id = format!("{path}#entity");
+    let series = document
+        .select(&scripts)
+        .filter_map(|script| serde_json::from_str::<StructuredData>(&script.text().collect::<String>()).ok())
+        .flat_map(|data| data.graph)
+        .find(|entry| entry.id.as_deref().is_some_and(|id| id.ends_with(&entity_id)))
+        .ok_or_else(|| AnimeZoneError::Parse {
             path: path.to_string(),
-            message: "anime detail page did not contain expected metadata".to_string(),
-        });
+            message: "anime series metadata is missing".to_string(),
+        })?;
+
+    let mal_id = series.same_as.iter().find_map(|link| {
+        let url = reqwest::Url::parse(link).ok()?;
+        matches!(url.host_str(), Some("myanimelist.net" | "www.myanimelist.net"))
+            .then(|| extract_mal_id(link))
+            .flatten()
+    });
+    let year = series
+        .date_published
+        .and_then(|date| date.split('-').next()?.parse().ok());
+
+    Ok(AnimeZoneDetail {
+        mal_id,
+        year,
+        episodes: series.number_of_episodes,
+        ..AnimeZoneDetail::default()
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_mal_link_and_release_year_from_the_requested_series() {
+        let html = r#"<script type="application/ld+json">{"@graph":[
+            {"@id":"https://animezone.pl/pl/series/example#webpage"},
+            {"@id":"https://animezone.pl/pl/series/example#entity","numberOfEpisodes":26,
+             "datePublished":"2026-07-02T17:26:00+00:00",
+             "sameAs":["https://myanimelist.net/anime/59741/Example"]}
+        ]}</script>"#;
+        let detail = parse_detail_page("/pl/series/example", html).unwrap();
+        assert_eq!(detail.mal_id, Some(59741));
+        assert_eq!(detail.year, Some(2026));
+        assert_eq!(detail.episodes, Some(26));
     }
-
-    Ok(detail)
-}
-
-fn merge_labeled_value(detail: &mut AnimeZoneDetail, label: &str, value: &str) {
-    match label.trim() {
-        "Alternatywny tytuł" | "Alternatywny tytul" => {
-            detail.alternative_title = detail
-                .alternative_title
-                .clone()
-                .or_else(|| clean_cell_text(value));
-        },
-        "Rok produkcji" => {
-            detail.year = detail.year.or_else(|| value.trim().parse().ok());
-        },
-        "Rodzaj" => {
-            detail.anime_type = detail.anime_type.or_else(|| parse_type(value));
-        },
-        "Status" => {
-            detail.anime_status = detail.anime_status.or_else(|| parse_polish_status(value));
-        },
-        _ => {},
-    }
-}
-
-fn parse_type(value: &str) -> Option<AnimeType> {
-    match value.trim().to_ascii_lowercase().as_str() {
-        "tv" => Some(AnimeType::Tv),
-        "movie" | "film" => Some(AnimeType::Movie),
-        "ova" => Some(AnimeType::Ova),
-        "ona" => Some(AnimeType::Ona),
-        "special" | "specjal" | "speciale" => Some(AnimeType::Special),
-        _ => None,
-    }
-}
-
-fn count_episode_rows(document: &Html, selector: &scraper::Selector) -> Option<i32> {
-    let count = document
-        .select(selector)
-        .filter(|row| has_episode_link(*row))
-        .count();
-
-    (count > 0).then(|| count as i32)
-}
-
-fn has_episode_link(row: ElementRef<'_>) -> bool {
-    let selector = selector("a[href*=\"/odcinek/\"]");
-    row.select(&selector).next().is_some()
 }

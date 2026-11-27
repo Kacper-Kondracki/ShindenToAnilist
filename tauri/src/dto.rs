@@ -144,6 +144,7 @@ pub(crate) struct SourceFetchProgressDto {
     current: WireNumberDto,
     total: WireNumberDto,
     latest_title: String,
+    recent_titles: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -419,6 +420,7 @@ impl From<pb::SourceFetchProgress> for SourceFetchProgressDto {
             current: value.current.into(),
             total: value.total.into(),
             latest_title: value.latest_title,
+            recent_titles: value.recent_titles,
         }
     }
 }

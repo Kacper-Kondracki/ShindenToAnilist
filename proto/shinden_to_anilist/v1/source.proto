@@ -36,4 +36,6 @@ message SourceFetchProgress {
   uint64 current = 3;
   uint64 total = 4;
   string latest_title = 5;
+  // The most recently processed entries, oldest first.
+  repeated string recent_titles = 6;
 }

@@ -1,4 +1,7 @@
-use std::io;
+use std::{
+    collections::HashSet,
+    io,
+};
 
 use bon::Builder;
 use futures_util::{
@@ -25,8 +28,6 @@ use super::scraping::{
     RetryExhausted,
     ScrapeClient,
     ScrapeOptions,
-    ScrapedListProvider,
-    collect_scraped_list_items,
 };
 use crate::converter::common::AnimeId;
 
@@ -228,13 +229,22 @@ fn fetch_ogladajanime_details(
     user_id: String,
     items: Vec<OgladajAnimeListItem>,
     options: ScrapeOptions,
+    detail_ids: HashSet<AnimeId>,
 ) -> impl Stream<Item = Result<(OgladajAnimeListItem, Option<OgladajAnimeDetail>), OgladajAnimeError>> + Send
 {
     stream::iter(items.into_iter().map(move |item| {
         let client = client.clone();
         let user_id = user_id.clone();
 
-        async move { fetch_ogladajanime_detail(client, user_id, item, options).await }
+        // Detail episode totals also constrain exported progress for decisive matches.
+        let lookup = item.watched_episodes > 0 || detail_ids.contains(&item.id);
+        async move {
+            if lookup {
+                fetch_ogladajanime_detail(client, user_id, item, options).await
+            } else {
+                Ok((item, None))
+            }
+        }
     }))
     .buffer_unordered(options.max_concurrent_detail_requests)
 }
@@ -245,10 +255,10 @@ async fn fetch_ogladajanime_detail(
     item: OgladajAnimeListItem,
     options: ScrapeOptions,
 ) -> Result<(OgladajAnimeListItem, Option<OgladajAnimeDetail>), OgladajAnimeError> {
-    let path = OgladajAnimeProvider::detail_path(&item);
+    let path = format!("/anime/{}", item.slug);
 
     match client.get_html(&path).await {
-        Ok(html) => match OgladajAnimeProvider::parse_detail(&path, &html) {
+        Ok(html) => match parse_detail_page(&path, &html) {
             Ok(detail) => Ok((item, Some(detail))),
             Err(error) => match fetch_tooltip_detail(&client, &user_id, item.id).await {
                 Ok(detail) => {
@@ -329,33 +339,6 @@ async fn fetch_tooltip_detail(
         .inspect_err(|error| debug!(anime_id, error = %error, "ogladajanime tooltip parse failed"))
 }
 
-struct OgladajAnimeProvider;
-
-impl ScrapedListProvider for OgladajAnimeProvider {
-    type Section = ();
-    type ListItem = OgladajAnimeListItem;
-    type Detail = OgladajAnimeDetail;
-    type Error = OgladajAnimeError;
-
-    fn section_path(user_id: &str, _section: Self::Section, _page: usize) -> String {
-        format!("/anime_list/{user_id}")
-    }
-
-    fn detail_path(item: &Self::ListItem) -> String { format!("/anime/{}", item.slug) }
-
-    fn parse_list(
-        path: &str,
-        _section: Self::Section,
-        html: &str,
-    ) -> Result<(Vec<Self::ListItem>, usize), Self::Error> {
-        parse_list_page(path, html)
-    }
-
-    fn parse_detail(path: &str, html: &str) -> Result<Self::Detail, Self::Error> {
-        parse_detail_page(path, html)
-    }
-}
-
 impl OgladajAnimeListLoad for OgladajAnimeList {
     async fn get_from_ogladajanime(
         client: Client,
@@ -386,36 +369,64 @@ impl OgladajAnimeListLoad for OgladajAnimeList {
         user_id: impl Into<String> + Send,
         options: OgladajAnimeFetchOptions,
     ) -> OgladajAnimeFetchStream {
-        let user_id = user_id.into();
+        Self::stream_with_detail_filter(client, user_id.into(), options, |entries| async move {
+            entries.into_iter().map(|entry| entry.id()).collect()
+        })
+    }
+}
+
+impl OgladajAnimeList {
+    pub fn stream_with_detail_filter<F>(
+        client: Client,
+        user_id: String,
+        options: OgladajAnimeFetchOptions,
+        select_details: impl FnOnce(Vec<OgladajAnimeEntry>) -> F + Send + 'static,
+    ) -> OgladajAnimeFetchStream
+    where
+        F: Future<Output = HashSet<AnimeId>> + Send + 'static,
+    {
         let scrape = options.scrape_options();
         let scrape_client = ScrapeClient::new(client, options.base_url, scrape);
         let list_user_id = user_id.clone();
 
         stream::once(async move {
-            let items =
-                collect_scraped_list_items::<OgladajAnimeProvider>(&scrape_client, &list_user_id, vec![()])
-                    .await?;
-            Ok((scrape_client, items, scrape))
+            let path = format!("/anime_list/{list_user_id}");
+            let html = scrape_client.get_html(&path).await?;
+            let (mut items, _) = parse_list_page(&path, &html)?;
+            let mut seen = HashSet::new();
+            items.retain(|item| seen.insert(item.id));
+            let base_entries = items
+                .iter()
+                .cloned()
+                .map(|item| OgladajAnimeEntry::from_scraped(item, None))
+                .collect();
+            let detail_ids = select_details(base_entries).await;
+            Ok((scrape_client, items, detail_ids))
         })
         .flat_map(
             move |result: Result<_, OgladajAnimeError>| -> OgladajAnimeFetchStream {
                 match result {
-                    Ok((scrape_client, items, scrape)) => {
+                    Ok((scrape_client, items, detail_ids)) => {
                         let total_entries = items.len();
                         let started =
                             stream::once(
                                 async move { Ok(OgladajAnimeFetchEvent::Started { total_entries }) },
                             );
-                        let entries =
-                            fetch_ogladajanime_details(scrape_client, user_id.clone(), items, scrape)
-                                .enumerate()
-                                .map(move |(index, result)| {
-                                    result.map(|(item, detail)| OgladajAnimeFetchEvent::Entry {
-                                        current: index + 1,
-                                        total_entries,
-                                        entry: OgladajAnimeEntry::from_scraped(item, detail),
-                                    })
-                                });
+                        let entries = fetch_ogladajanime_details(
+                            scrape_client,
+                            user_id.clone(),
+                            items,
+                            scrape,
+                            detail_ids,
+                        )
+                        .enumerate()
+                        .map(move |(index, result)| {
+                            result.map(|(item, detail)| OgladajAnimeFetchEvent::Entry {
+                                current: index + 1,
+                                total_entries,
+                                entry: OgladajAnimeEntry::from_scraped(item, detail),
+                            })
+                        });
 
                         started.chain(entries).boxed()
                     },
@@ -424,5 +435,51 @@ impl OgladajAnimeListLoad for OgladajAnimeList {
             },
         )
         .boxed()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::converter::exporter::WatchStatus;
+
+    #[tokio::test]
+    async fn keeps_detail_lookup_for_watched_progress_without_a_selected_match() {
+        let options = ScrapeOptions {
+            request_attempts: 1,
+            ..ScrapeOptions::default()
+        };
+        let client = ScrapeClient::new(Client::new(), "http://[", options);
+        let item = OgladajAnimeListItem {
+            id: 12913,
+            slug: "douluo-dalu-2nd-season".into(),
+            title: "Douluo Dalu 2nd Season".into(),
+            anime_type: None,
+            watch_status: WatchStatus::Completed,
+            raw_watch_status: None,
+            watched_episodes: 238,
+            total_episodes: Some(238),
+            score: Some(8),
+        };
+        let unwatched = OgladajAnimeListItem {
+            id: 2,
+            watched_episodes: 0,
+            ..item.clone()
+        };
+        let results = fetch_ogladajanime_details(
+            client,
+            "123".to_string(),
+            vec![item, unwatched],
+            options,
+            HashSet::new(),
+        )
+        .collect::<Vec<_>>()
+        .await;
+        assert!(results.iter().any(|result| result.is_err()));
+        assert!(
+            results
+                .iter()
+                .any(|result| matches!(result, Ok((item, None)) if item.id == 2))
+        );
     }
 }
