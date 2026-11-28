@@ -8,12 +8,12 @@ use tauri::{
     },
 };
 use webview2_com::{
-    CoTaskMemPWSTR,
     Microsoft::Web::WebView2::Win32::*,
     NavigationCompletedEventHandler,
     ProcessFailedEventHandler,
     WebResourceResponseReceivedEventHandler,
     WebResourceResponseViewGetContentCompletedHandler,
+    take_pwstr,
 };
 use windows::{
     Win32::System::Com::IStream,
@@ -22,6 +22,7 @@ use windows::{
         HSTRING,
         Interface,
         PCWSTR,
+        PWSTR,
         w,
     },
 };
@@ -102,9 +103,9 @@ fn handle_response(
     observer: &ResourceObserver,
 ) -> windows::core::Result<()> {
     unsafe {
-        let mut uri = CoTaskMemPWSTR::default();
-        args.Request()?.Uri(uri.as_mut().as_pwstr())?;
-        let Ok(url) = Url::parse(&uri.to_string()) else {
+        let mut uri = PWSTR::null();
+        args.Request()?.Uri(&mut uri)?;
+        let Ok(url) = Url::parse(&take_pwstr(uri)) else {
             return Ok(());
         };
         if !observer.accepts(&url) {
@@ -115,10 +116,10 @@ fn handle_response(
         response.StatusCode(&mut status)?;
         let headers = response.Headers()?;
         let mut reply = BrowserResponse::from_headers(url, status as u16, |name| {
-            let mut value = CoTaskMemPWSTR::default();
+            let mut value = PWSTR::null();
             let name = HSTRING::from(name);
-            headers.GetHeader(&name, value.as_mut().as_pwstr()).ok()?;
-            Some(value.to_string())
+            headers.GetHeader(&name, &mut value).ok()?;
+            Some(take_pwstr(value))
         });
         if !observer.read_body || !reply.ok() || reply.needs_verification() {
             observer.send(Ok(reply));
