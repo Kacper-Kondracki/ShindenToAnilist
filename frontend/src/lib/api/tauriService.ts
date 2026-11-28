@@ -3,6 +3,9 @@ import {
   AnimeListSortedBy,
   SourceProvider
 } from '../gen/shinden_to_anilist/v1/common_pb';
+import { ErrorKind } from '../gen/shinden_to_anilist/v1/error_pb';
+import { AppFailure } from './errors';
+import { reportFailure } from './diagnostics';
 import type {
   ExportResult,
   ExportSnapshot,
@@ -122,32 +125,47 @@ type TauriExportXmlResponse = {
   path: string;
 };
 
+let lastSourceFetchId = 0;
+
 export async function fetchSourceList(
   provider: SourceProvider,
   user: string,
   onProgress?: (progress: SourceFetchProgress) => void,
-  options?: { requestId?: number; signal?: AbortSignal }
+  options?: { signal?: AbortSignal }
 ) {
+  const signal = options?.signal;
+  const checkAbort = () => {
+    if (signal?.aborted) {
+      throw new AppFailure(ErrorKind.CANCELLED, { cause: signal.reason });
+    }
+  };
+  checkAbort();
+  const requestId = Math.max(lastSourceFetchId + 1, Date.now() * 1024);
+  lastSourceFetchId = requestId;
+  const cancel = () => {
+    void callTauri<void>('cancel_source_list_fetch', { requestId }).catch(
+      (error) => reportFailure('cancel_source_import', error)
+    );
+  };
   const progressChannel = new Channel<TauriSourceFetchProgress>();
   progressChannel.onmessage = (progress) => {
-    onProgress?.(toSourceFetchProgress(progress));
+    if (!signal?.aborted) onProgress?.(toSourceFetchProgress(progress));
   };
 
-  const response = await callTauri<TauriFetchSourceListResponse>(
-    'fetch_source_list',
-    {
-      requestId: options?.requestId ?? 0,
-      provider,
-      user,
-      onProgress: progressChannel
-    }
-  );
-  observeSourceVersion(response.sourceVersion);
-  return { sourceVersion: toWireNumber(response.sourceVersion) };
-}
-
-export async function cancelSourceListFetch(requestId: number) {
-  await callTauri<void>('cancel_source_list_fetch', { requestId });
+  signal?.addEventListener('abort', cancel, { once: true });
+  window.addEventListener('pagehide', cancel, { once: true });
+  try {
+    const response = await callTauri<TauriFetchSourceListResponse>(
+      'fetch_source_list',
+      { requestId, provider, user, onProgress: progressChannel }
+    );
+    checkAbort();
+    observeSourceVersion(response.sourceVersion);
+    return { sourceVersion: toWireNumber(response.sourceVersion) };
+  } finally {
+    signal?.removeEventListener('abort', cancel);
+    window.removeEventListener('pagehide', cancel);
+  }
 }
 
 export async function fetchShindenList(userId: number) {

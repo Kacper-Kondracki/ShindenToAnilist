@@ -1,6 +1,5 @@
 import { reportFailure } from '../../api/diagnostics';
 import {
-  cancelSourceListFetch,
   fetchSourceList,
   getSourceFull,
   getSourceIds,
@@ -190,7 +189,6 @@ export function createSourceImportController({
           }
         },
         {
-          requestId,
           signal: abortController.signal
         }
       );
@@ -320,14 +318,10 @@ export function createSourceImportController({
       return;
     }
 
-    const requestId = activeRequestId;
     activeRequestId += 1;
     activeAbortController?.abort();
     activeAbortController = null;
     resetProgressDebounce();
-    void cancelSourceListFetch(requestId).catch((error) => {
-      reportFailure('cancel_source_import', error);
-    });
     state = { status: 'idle' };
   }
 

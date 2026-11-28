@@ -39,6 +39,8 @@ contextBridge.exposeInMainWorld('shindenToAnilist', {
         method,
         input
       ),
+    openShindenList: (user) =>
+      ipcRenderer.invoke('shinden-to-anilist:open-shinden-list', user),
     readStream: (id) =>
       ipcRenderer.invoke('shinden-to-anilist:native-read-stream', id),
     closeStream: (id) =>

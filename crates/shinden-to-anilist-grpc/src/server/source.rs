@@ -38,7 +38,7 @@ impl ShindenToAnilist {
                 () = cancellation_token.cancelled() => {
                     Err(ServiceError::new(ErrorKind::Cancelled, "Shinden import cancelled"))
                 },
-                result = providers::shinden::fetch_source_list(self, request, emit_progress) => result,
+                result = providers::shinden::fetch_source_list(self, request, &cancellation_token, emit_progress) => result,
             },
             SourceProvider::AnimeZone => {
                 let (source, progress) = providers::animezone::fetch_source_list(
@@ -78,15 +78,11 @@ impl ShindenToAnilist {
         progress.phase = SourceFetchPhase::Storing.into();
         emit_progress(progress.clone())?;
 
-        if cancellation_token.is_cancelled() {
-            return Err(ServiceError::new(
-                ErrorKind::Cancelled,
-                "source import cancelled before storing",
-            ));
-        }
-
         let total_entries = source.len() as u64;
-        let source_version = self.source_list.store(source);
+        let source_version = {
+            let _write = self.lock_source_write(cancellation_token)?;
+            self.source_list.store(source)
+        };
 
         progress.phase = SourceFetchPhase::Done.into();
         progress.current = total_entries;
@@ -99,6 +95,20 @@ impl ShindenToAnilist {
             progress: Some(progress),
             done: true,
         })
+    }
+
+    pub(super) fn lock_source_write(
+        &self,
+        cancellation: &CancellationToken,
+    ) -> Result<std::sync::MutexGuard<'_, ()>, ServiceError> {
+        let write = self.source_write_lock.lock().expect("source write lock poisoned");
+        if cancellation.is_cancelled() {
+            return Err(ServiceError::new(
+                ErrorKind::Cancelled,
+                "source import cancelled before storing",
+            ));
+        }
+        Ok(write)
     }
 
     #[instrument(skip_all, name = "app.set_shinden_cloudflare_clearance")]

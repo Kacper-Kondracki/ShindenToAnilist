@@ -1,4 +1,7 @@
-use shinden_to_anilist_grpc::pb;
+use shinden_to_anilist_grpc::{
+    error::ServiceError,
+    pb,
+};
 use tauri::State;
 
 use crate::{
@@ -19,13 +22,21 @@ pub(crate) async fn export_xml(
     expected_source_version: Option<WireNumberDto>,
     expected_database_version: Option<WireNumberDto>,
 ) -> Result<ExportXmlResponseDto, crate::dto::CommandErrorDto> {
+    let (Some(source_version), Some(database_version)) = (expected_source_version, expected_database_version)
+    else {
+        return Err(command_error(ServiceError::new(
+            pb::ErrorKind::ExportXml,
+            "workspace export requires source and database versions",
+        )));
+    };
+
     state
         .service
         .export_xml(pb::ExportXmlRequest {
             path,
             matches: matches.into_iter().map(Into::into).collect(),
-            expected_source_version: expected_source_version.map(Into::into),
-            expected_database_version: expected_database_version.map(Into::into),
+            expected_source_version: Some(source_version.into()),
+            expected_database_version: Some(database_version.into()),
         })
         .await
         .map(|response| ExportXmlResponseDto {

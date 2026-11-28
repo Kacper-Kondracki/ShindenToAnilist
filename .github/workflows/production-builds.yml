@@ -93,6 +93,11 @@ jobs:
       - name: Build Linux Electron AppImages
         run: pnpm export:linux
 
+      - name: Test desktop renderer adapters and Shinden responses
+        run: |
+          pnpm --filter frontend test:errors
+          node --test electron/tests/shinden-import.test.mjs
+
       - name: Verify packaged Electron addons
         run: |
           node frontend/tests/native-addon.test.mjs \
@@ -103,6 +108,9 @@ jobs:
 
       - name: Build Linux Tauri executable
         run: pnpm bundle:tauri:linux
+
+      - name: Test Tauri import, matching and export contracts
+        run: cargo test --locked --release -p shinden-to-anilist-tauri --lib
 
       - name: Verify Tauri Linux executable links WebKitGTK
         run: |
@@ -181,6 +189,9 @@ jobs:
 
       - name: Build Tauri Windows executable
         run: pnpm bundle:tauri:windows
+
+      - name: Test Tauri import, matching and export contracts
+        run: cargo test --locked --release -p shinden-to-anilist-tauri --lib
 
       - name: Upload Tauri Windows native executable
         uses: actions/upload-artifact@v7

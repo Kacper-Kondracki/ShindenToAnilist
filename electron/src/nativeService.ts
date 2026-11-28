@@ -1,8 +1,9 @@
-import type { IpcMainInvokeEvent, WebContents } from 'electron';
+import type { BrowserWindow, IpcMainInvokeEvent } from 'electron';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { logFailure } from './diagnostics.js';
 import type { NativeIpcResult, NativeReply } from './ipcTypes.js';
+import { downloadShindenList, ShindenImportFailure } from './shindenImport.js';
 
 interface NativeStream {
   next(): Promise<NativeReply | null | undefined>;
@@ -32,13 +33,16 @@ export function loadNativeService(
 }
 
 export function registerNativeServiceIpc(
-  contents: WebContents,
+  parent: BrowserWindow,
   rendererUrl: string,
-  service: NativeService | undefined
+  service: NativeService | undefined,
+  icon: string | undefined
 ): void {
+  const contents = parent.webContents;
   const expected = new URL(rendererUrl);
   expected.hash = '';
   const streams = new Map<number, { stream: NativeStream; reading: boolean }>();
+  let sourceStreamId: number | undefined;
   let nextId = 0;
 
   function trusted(event: IpcMainInvokeEvent): boolean {
@@ -66,6 +70,17 @@ export function registerNativeServiceIpc(
     try {
       return { ok: true, value: await run(service) };
     } catch (error) {
+      if (error instanceof ShindenImportFailure) {
+        if (error.code !== 'cancelled')
+          logFailure('Shinden import failed', error);
+        return {
+          ok: false,
+          error: error.code,
+          ...(error.httpStatus === undefined
+            ? {}
+            : { httpStatus: error.httpStatus })
+        };
+      }
       logFailure('Native service IPC failed', error);
       return { ok: false, error: 'failed' };
     }
@@ -84,11 +99,20 @@ export function registerNativeServiceIpc(
   function closeStream(id: number) {
     const session = streams.get(id);
     streams.delete(id);
+    if (id === sourceStreamId) sourceStreamId = undefined;
     session?.stream.close();
   }
 
   function closeStreams() {
     for (const id of streams.keys()) closeStream(id);
+  }
+
+  function addStream(stream: NativeStream, source = false) {
+    if (source && sourceStreamId !== undefined) closeStream(sourceStreamId);
+    const id = ++nextId;
+    streams.set(id, { stream, reading: false });
+    if (source) sourceStreamId = id;
+    return id;
   }
 
   contents.ipc.handle(
@@ -104,12 +128,51 @@ export function registerNativeServiceIpc(
     (event, method: unknown, input: unknown) =>
       handle(event, (native) => {
         const request = validateRequest(method, input);
-        const id = ++nextId;
-        streams.set(id, {
-          stream: native.openStream(request.method, request.input),
-          reading: false
-        });
-        return id;
+        return addStream(
+          native.openStream(request.method, request.input),
+          request.method === 'FetchSourceList'
+        );
+      })
+  );
+  contents.ipc.handle(
+    'shinden-to-anilist:open-shinden-list',
+    (event, user: unknown) =>
+      handle(event, (native) => {
+        if (
+          typeof user !== 'string' ||
+          !/^[1-9]\d{0,19}$/.test(user) ||
+          BigInt(user) > (1n << 64n) - 1n
+        ) {
+          throw new ShindenImportFailure(
+            'invalidSourceUser',
+            'Invalid Shinden user ID'
+          );
+        }
+
+        const controller = new AbortController();
+        let stream: NativeStream | undefined;
+        return addStream(
+          {
+            async next() {
+              if (stream === undefined) {
+                const list = await downloadShindenList(
+                  user,
+                  parent,
+                  icon,
+                  controller.signal
+                );
+                if (controller.signal.aborted) return null;
+                stream = native.openStream('ImportShindenList', list);
+              }
+              return stream.next();
+            },
+            close() {
+              controller.abort();
+              stream?.close();
+            }
+          },
+          true
+        );
       })
   );
   contents.ipc.handle(

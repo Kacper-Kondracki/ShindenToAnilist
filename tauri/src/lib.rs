@@ -36,6 +36,11 @@ use commands::{
     },
 };
 use state::AppState;
+use tauri::{
+    Manager,
+    WindowEvent,
+    webview::PageLoadEvent,
+};
 #[tauri::command]
 fn report_renderer_failure(operation: &str, detail: &str) {
     if !operation.is_empty()
@@ -58,6 +63,18 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(AppState::new().expect("failed to build app HTTP clients"))
+        .on_page_load(|webview, payload| {
+            if webview.label() == "main" && payload.event() == PageLoadEvent::Started {
+                webview.state::<AppState>().cancel_source_fetch(None);
+            }
+        })
+        .on_window_event(|window, event| {
+            if window.label() == "main"
+                && matches!(event, WindowEvent::CloseRequested { .. } | WindowEvent::Destroyed)
+            {
+                window.state::<AppState>().cancel_source_fetch(None);
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             app_paths,
             report_renderer_failure,

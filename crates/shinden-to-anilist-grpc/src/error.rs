@@ -147,7 +147,7 @@ impl ServiceError {
         }
     }
 
-    fn with_http_status(mut self, status: Option<reqwest::StatusCode>) -> Self {
+    pub fn with_http_status(mut self, status: Option<reqwest::StatusCode>) -> Self {
         self.http_status = status.map(|status| u32::from(status.as_u16()));
         self
     }

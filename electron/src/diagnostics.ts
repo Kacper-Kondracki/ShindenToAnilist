@@ -57,7 +57,7 @@ export function startDiagnostics(version: string) {
 export function logEvent(
   level: 'INFO' | 'WARN' | 'ERROR',
   event: string,
-  fields: Record<string, string | number | undefined> = {}
+  fields: Record<string, string | number | boolean | undefined> = {}
 ) {
   const safeFields = Object.fromEntries(
     Object.entries(fields).map(([name, value]) => [
@@ -119,7 +119,7 @@ function safeDiagnostic(value: string) {
   return value
     .replace(/(https?:\/\/[^\s?#"'<>]+)[?#][^\s"'<>]*/gi, '$1')
     .replace(
-      /\b(cf_clearance|sess_shinden|authorization|set-cookie)\s*[:=]\s*[^\r\n;]+/gi,
+      /\b(cf_clearance|sh_lp|sess_shinden|authorization|set-cookie)\s*[:=]\s*[^\r\n;]+/gi,
       '$1=[redacted]'
     )
     .slice(0, 5000);

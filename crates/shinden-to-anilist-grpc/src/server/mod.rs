@@ -30,6 +30,7 @@ pub struct ShindenToAnilist {
     pub(super) http_clients: AppHttpClients,
     pub(super) shinden_list: VersionedArcOption<ShindenList>,
     pub(super) source_list: VersionedArcOption<SourceList>,
+    source_write_lock: Arc<std::sync::Mutex<()>>,
     pub(super) database: VersionedArcOption<DatabaseState>,
     pub(super) database_download_lock: Arc<Mutex<()>>,
 }
@@ -42,6 +43,7 @@ impl ShindenToAnilist {
             http_clients,
             shinden_list: VersionedArcOption::empty(),
             source_list: VersionedArcOption::empty(),
+            source_write_lock: Arc::default(),
             database: VersionedArcOption::empty(),
             database_download_lock: Arc::new(Mutex::new(())),
         }

@@ -70,7 +70,7 @@ export async function fetchSourceList(
   provider: SourceProvider,
   user: string,
   onProgress?: (progress: SourceFetchProgress) => void,
-  options?: { requestId?: number; signal?: AbortSignal }
+  options?: { signal?: AbortSignal }
 ) {
   return callRpc(async (client) => {
     let nextSourceVersion: bigint | undefined;
@@ -100,8 +100,6 @@ export async function fetchSourceList(
     return { sourceVersion: toWireNumber(nextSourceVersion) };
   });
 }
-
-export async function cancelSourceListFetch(_requestId: number) {}
 
 export async function fetchShindenList(userId: number) {
   return callRpc(async (client) => {

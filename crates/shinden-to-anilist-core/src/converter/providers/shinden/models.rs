@@ -100,7 +100,9 @@ impl MatchView for AnimeEntry {
     fn normalized_title(&self) -> &str { &self.normalized_title }
     fn title_metadata(&self) -> Option<&TitleMetadata> { Some(&self.metadata) }
     fn date(&self) -> Option<Option<NaiveDate>> { Some(self.premiere_date) }
-    fn anime_type(&self) -> Option<AnimeType> { Some(self.anime_type) }
+    fn anime_type(&self) -> Option<AnimeType> {
+        (self.anime_type != AnimeType::Unknown).then_some(self.anime_type)
+    }
     fn status(&self) -> Option<AnimeStatus> { Some(self.anime_status) }
     fn episodes(&self) -> Option<i32> { Some(self.episodes.unwrap_or_default()) }
 }

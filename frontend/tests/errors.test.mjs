@@ -173,7 +173,7 @@ test('desktop transports preserve failure kinds and developer diagnostics', asyn
   );
 
   await t.test(
-    'aborting Electron import closes a pending native read',
+    'aborting Electron Shinden import closes the browser-backed stream',
     async () => {
       const { createElectronTransport } = await vite.ssrLoadModule(
         '/src/lib/api/electronTransport.ts'
@@ -181,11 +181,17 @@ test('desktop transports preserve failure kinds and developer diagnostics', asyn
       const { ShindenToAnilistService } = await vite.ssrLoadModule(
         '/src/lib/gen/shinden_to_anilist/v1/service_pb.ts'
       );
+      const { SourceProvider } = await vite.ssrLoadModule(
+        '/src/lib/gen/shinden_to_anilist/v1/common_pb.ts'
+      );
       const reading = Promise.withResolvers();
       const pending = Promise.withResolvers();
       const closed = [];
       const transport = createElectronTransport({
-        openStream: async () => ({ ok: true, value: 42 }),
+        openShindenList: async (user) => {
+          assert.equal(user, '196402');
+          return { ok: true, value: 42 };
+        },
         readStream: (id) => {
           assert.equal(id, 42);
           reading.resolve();
@@ -198,7 +204,10 @@ test('desktop transports preserve failure kinds and developer diagnostics', asyn
       });
       const abort = new AbortController();
       const client = createClient(ShindenToAnilistService, transport);
-      const stream = client.fetchSourceList({}, { signal: abort.signal });
+      const stream = client.fetchSourceList(
+        { provider: SourceProvider.SHINDEN, user: '196402' },
+        { signal: abort.signal }
+      );
       const next = stream[Symbol.asyncIterator]().next();
       await reading.promise;
       abort.abort();
@@ -384,7 +393,9 @@ test('desktop transports preserve failure kinds and developer diagnostics', asyn
           }
         }
       };
-      globalThis.window = { __TAURI_INTERNALS__: tauri };
+      globalThis.window = Object.assign(new EventTarget(), {
+        __TAURI_INTERNALS__: tauri
+      });
       globalThis.__TAURI_INTERNALS__ = tauri;
       t.after(() => {
         delete globalThis.window;
@@ -434,6 +445,48 @@ test('desktop transports preserve failure kinds and developer diagnostics', asyn
   );
 
   await t.test(
+    'aborting a Tauri import cancels the matching native request',
+    async (t) => {
+      const controller = new AbortController();
+      const commands = [];
+      const tauri = {
+        transformCallback: () => 1,
+        invoke: async (name, { requestId }) => {
+          commands.push([name, requestId]);
+          if (name === 'fetch_source_list') {
+            controller.abort();
+            return { sourceVersion: '1' };
+          }
+        }
+      };
+      globalThis.window = Object.assign(new EventTarget(), {
+        __TAURI_INTERNALS__: tauri
+      });
+      t.after(() => delete globalThis.window);
+      const backend = await vite.ssrLoadModule('/src/lib/api/tauriService.ts');
+      await assert.rejects(
+        backend.fetchSourceList(1, '123', undefined, {
+          signal: controller.signal
+        }),
+        { kind: ErrorKind.CANCELLED }
+      );
+      const id = commands[0][1];
+      assert.ok(Number.isSafeInteger(id));
+      assert.deepEqual(commands, [
+        ['fetch_source_list', id],
+        ['cancel_source_list_fetch', id]
+      ]);
+      await assert.rejects(
+        backend.fetchSourceList(1, '123', undefined, {
+          signal: controller.signal
+        }),
+        { kind: ErrorKind.CANCELLED }
+      );
+      assert.equal(commands.length, 2);
+    }
+  );
+
+  await t.test(
     'Shinden retries preserve database failures and skip stale clearance',
     async (t) => {
       let rejectedByShinden = false;
@@ -445,7 +498,9 @@ test('desktop transports preserve failure kinds and developer diagnostics', asyn
           return { sourceVersion: '1' };
         }
       };
-      globalThis.window = { __TAURI_INTERNALS__: tauri };
+      globalThis.window = Object.assign(new EventTarget(), {
+        __TAURI_INTERNALS__: tauri
+      });
       globalThis.__TAURI_INTERNALS__ = tauri;
       t.after(() => {
         delete globalThis.window;
@@ -520,7 +575,9 @@ test('desktop transports preserve failure kinds and developer diagnostics', asyn
           }
         }
       };
-      globalThis.window = { __TAURI_INTERNALS__: tauri };
+      globalThis.window = Object.assign(new EventTarget(), {
+        __TAURI_INTERNALS__: tauri
+      });
       globalThis.__TAURI_INTERNALS__ = tauri;
       t.after(() => {
         delete globalThis.window;
@@ -674,7 +731,9 @@ test('desktop transports preserve failure kinds and developer diagnostics', asyn
           return { sourceVersion: '1', path: '/tmp/status-review.xml' };
         }
       };
-      globalThis.window = { __TAURI_INTERNALS__: tauri };
+      globalThis.window = Object.assign(new EventTarget(), {
+        __TAURI_INTERNALS__: tauri
+      });
       globalThis.__TAURI_INTERNALS__ = tauri;
       t.after(() => {
         delete globalThis.window;
@@ -815,7 +874,9 @@ test('desktop transports preserve failure kinds and developer diagnostics', asyn
           return promise;
         }
       };
-      globalThis.window = { __TAURI_INTERNALS__: tauri };
+      globalThis.window = Object.assign(new EventTarget(), {
+        __TAURI_INTERNALS__: tauri
+      });
       globalThis.__TAURI_INTERNALS__ = tauri;
       t.after(() => {
         delete globalThis.window;
@@ -884,7 +945,9 @@ test('desktop transports preserve failure kinds and developer diagnostics', asyn
           return pendingMatch;
         }
       };
-      globalThis.window = { __TAURI_INTERNALS__: tauri };
+      globalThis.window = Object.assign(new EventTarget(), {
+        __TAURI_INTERNALS__: tauri
+      });
       globalThis.__TAURI_INTERNALS__ = tauri;
       t.after(() => {
         delete globalThis.window;

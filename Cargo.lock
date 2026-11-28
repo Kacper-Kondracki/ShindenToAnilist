@@ -5508,8 +5508,13 @@ dependencies = [
  "tauri-plugin-dialog",
  "tauri-plugin-opener",
  "tauri-plugin-wayland-nvidia-quirk",
+ "tempfile",
+ "tokio",
  "tokio-util",
  "tracing",
+ "webkit2gtk",
+ "webview2-com",
+ "windows",
 ]
 
 [[package]]

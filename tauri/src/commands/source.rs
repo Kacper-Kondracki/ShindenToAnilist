@@ -3,6 +3,7 @@ use shinden_to_anilist_grpc::{
     pb,
 };
 use tauri::{
+    AppHandle,
     State,
     ipc::Channel,
 };
@@ -22,81 +23,87 @@ use crate::{
 
 #[tauri::command(rename_all = "camelCase")]
 pub(crate) async fn fetch_source_list(
+    app: AppHandle,
     state: State<'_, AppState>,
     request_id: u64,
     provider: i32,
     user: String,
     on_progress: Channel<SourceFetchProgressDto>,
 ) -> Result<FetchSourceListResponseDto, crate::dto::CommandErrorDto> {
-    let cancellation_token = CancellationToken::new();
-    {
-        let mut cancellations = state.source_fetch_cancellations.lock().map_err(|_| {
-            command_error(ServiceError::new(
-                pb::ErrorKind::Unknown,
-                "source cancellation registry lock poisoned",
-            ))
-        })?;
-
-        if let Some(previous) = cancellations.insert(request_id, cancellation_token.clone()) {
-            previous.cancel();
-        }
+    let cancellation = state.start_source_fetch(request_id);
+    if cancellation.is_cancelled() {
+        return Err(command_error(ServiceError::new(
+            pb::ErrorKind::Cancelled,
+            "source import cancelled",
+        )));
     }
+    let result = fetch(
+        &app,
+        &state,
+        pb::FetchSourceListRequest { provider, user },
+        &cancellation,
+        |progress| {
+            on_progress.send(progress.into()).map_err(|err| {
+                ServiceError::caused_by(
+                    pb::ErrorKind::Cancelled,
+                    "source progress receiver disconnected",
+                    err,
+                )
+            })
+        },
+    )
+    .await
+    .map(|response| FetchSourceListResponseDto {
+        source_version: response.source_version.into(),
+    })
+    .map_err(command_error);
 
-    let result = state
-        .service
-        .fetch_source_list_with_progress(
-            pb::FetchSourceListRequest { provider, user },
-            cancellation_token,
-            move |progress| {
-                on_progress.send(progress.into()).map_err(|err| {
-                    ServiceError::caused_by(
-                        pb::ErrorKind::Cancelled,
-                        "source progress receiver disconnected",
-                        err,
-                    )
-                })
-            },
-        )
-        .await
-        .map(|response| FetchSourceListResponseDto {
-            source_version: response.source_version.into(),
-        })
-        .map_err(command_error);
-
-    state
-        .source_fetch_cancellations
-        .lock()
-        .map_err(|_| {
-            command_error(ServiceError::new(
-                pb::ErrorKind::Unknown,
-                "source cancellation registry lock poisoned",
-            ))
-        })?
-        .remove(&request_id);
-
+    state.finish_source_fetch(request_id);
     result
 }
 
-#[tauri::command(rename_all = "camelCase")]
-pub(crate) fn cancel_source_list_fetch(
-    state: State<'_, AppState>,
-    request_id: u64,
-) -> Result<(), crate::dto::CommandErrorDto> {
-    if let Some(cancellation_token) = state
-        .source_fetch_cancellations
-        .lock()
-        .map_err(|_| {
-            command_error(ServiceError::new(
-                pb::ErrorKind::Unknown,
-                "source cancellation registry lock poisoned",
-            ))
-        })?
-        .remove(&request_id)
-    {
-        cancellation_token.cancel();
+async fn fetch(
+    app: &AppHandle,
+    state: &AppState,
+    request: pb::FetchSourceListRequest,
+    cancellation: &CancellationToken,
+    mut emit_progress: impl FnMut(pb::SourceFetchProgress) -> Result<(), ServiceError>,
+) -> Result<pb::FetchSourceListResponse, ServiceError> {
+    if cancellation.is_cancelled() {
+        return Err(ServiceError::new(
+            pb::ErrorKind::Cancelled,
+            "source import cancelled",
+        ));
     }
+    #[cfg(any(target_os = "linux", windows))]
+    if request.provider() == pb::SourceProvider::Shinden {
+        emit_progress(pb::SourceFetchProgress {
+            provider: request.provider,
+            phase: pb::SourceFetchPhase::FetchingList.into(),
+            ..Default::default()
+        })?;
+        let list = super::shinden_import::download(app, &request.user, cancellation).await?;
+        let service = state.service.clone();
+        let cancellation = cancellation.clone();
+        let response = tokio::task::spawn_blocking(move || service.import_shinden_list(&list, &cancellation))
+            .await
+            .map_err(|err| {
+                ServiceError::caused_by(pb::ErrorKind::Unknown, "join Shinden import task", err)
+            })??;
+        if let Some(progress) = response.progress.clone() {
+            let _ = emit_progress(progress);
+        }
+        return Ok(response);
+    }
+    state
+        .service
+        .fetch_source_list_with_progress(request, cancellation.clone(), emit_progress)
+        .await
+}
 
-    Ok(())
+#[tauri::command(rename_all = "camelCase")]
+pub(crate) fn cancel_source_list_fetch(state: State<'_, AppState>, request_id: u64) {
+    state.cancel_source_fetch(Some(request_id));
 }
 
 #[tauri::command(rename_all = "camelCase")]

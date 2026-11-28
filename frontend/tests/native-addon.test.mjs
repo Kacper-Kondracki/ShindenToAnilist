@@ -28,6 +28,9 @@ test('native addon loads database snapshots and streams protobuf over Node-API',
   const { AppErrorSchema, ErrorKind } = await vite.ssrLoadModule(
     '/src/lib/gen/shinden_to_anilist/v1/error_pb.ts'
   );
+  const { AnimeType } = await vite.ssrLoadModule(
+    '/src/lib/gen/shinden_to_anilist/v1/common_pb.ts'
+  );
   const methods = ShindenToAnilistService.method;
   const addon =
     process.argv[2] ??
@@ -74,7 +77,7 @@ test('native addon loads database snapshots and streams protobuf over Node-API',
   const maxId = (1n << 64n) - 1n;
   const path = join(dir, 'database.jsonl');
   const header = JSON.stringify({ lastUpdate: '2026-11-01' });
-  function entry(id) {
+  function entry(id, metadata = {}) {
     return JSON.stringify({
       sources: id === undefined ? [] : [`https://myanimelist.net/anime/${id}`],
       title: `Anime ${id ?? 'without MAL ID'}`,
@@ -88,14 +91,17 @@ test('native addon loads database snapshots and streams protobuf over Node-API',
       studios: [],
       producers: [],
       relatedAnime: [],
-      tags: []
+      tags: [],
+      ...metadata
     });
   }
   await writeFile(
     path,
     [
       header,
-      ...Array.from({ length: 500 }, (_, i) => entry(i + 1)),
+      entry(1, { title: 'Subtype Example' }),
+      entry(2, { title: 'Subtype Example', type: 'UNKNOWN' }),
+      ...Array.from({ length: 498 }, (_, i) => entry(i + 3)),
       entry(maxId),
       ''
     ].join('\n')
@@ -164,9 +170,111 @@ test('native addon loads database snapshots and streams protobuf over Node-API',
   );
   assert.equal(await read(invalid, methods.fetchSourceList), null);
 
+  const importedList = Buffer.from(
+    JSON.stringify({
+      success: true,
+      message: '',
+      result: {
+        items: [
+          {
+            titleId: 101,
+            title: 'Subtype Example',
+            titleType: 'Anime',
+            animeType: 'TV',
+            premiereDate: '2020-04-01'
+          },
+          { titleId: 102, titleType: 'Movie' },
+          { titleId: 103, title: 'Subtype Example', titleType: 'Anime' }
+        ].map((entry) => ({
+          title: 'Anime 1',
+          titleStatus: 'Finished Airing',
+          episodes: 12,
+          isFavourite: 0,
+          watchStatus: 'completed',
+          watchedEpisodesCnt: '12',
+          rateTotal: 8,
+          ...entry
+        }))
+      }
+    })
+  );
+  const imported = service.openStream('ImportShindenList', importedList);
+  const completion = await read(imported, methods.fetchSourceList);
+  assert.equal(completion.done, true);
+  assert.equal(completion.progress.total, 3n);
+  assert.equal(await read(imported, methods.fetchSourceList), null);
+
+  const source = await read(open(methods.getSourceFull), methods.getSourceFull);
+  assert.equal(source.sourceVersion, completion.sourceVersion);
+  assert.deepEqual(
+    source.entries.map(({ animeType }) => animeType),
+    [AnimeType.TV, AnimeType.MOVIE, AnimeType.UNKNOWN]
+  );
+  const matched = await read(
+    open(methods.matchSourceList),
+    methods.matchSourceList
+  );
+  assert.equal(matched.sourceVersion, completion.sourceVersion);
+  assert.equal(matched.results.length, 3);
+  const knownSubtype = matched.results.find(
+    ({ sourceId }) => sourceId === 101n
+  );
+  assert.equal(knownSubtype.winner?.id, 1n);
+  const missingSubtype = matched.results.find(
+    ({ sourceId }) => sourceId === 103n
+  );
+  const [tv, unknown] = [1n, 2n].map((id) =>
+    missingSubtype.candidates.find((candidate) => candidate.id === id)
+  );
+  assert.equal(tv.finalScore, unknown.finalScore);
+  assert.equal(missingSubtype.winner, undefined);
+
+  const exportRequest = {
+    path: exportPath,
+    expectedSourceVersion: matched.sourceVersion,
+    expectedDatabaseVersion: matched.databaseVersion,
+    matches: [{ sourceId: 101n, databaseId: 1n, watchStatus: 2 }]
+  };
+  for (const field of ['expectedSourceVersion', 'expectedDatabaseVersion']) {
+    await assert.rejects(
+      service.call(
+        methods.exportWorkspaceXml.name,
+        encode(methods.exportWorkspaceXml, {
+          ...exportRequest,
+          [field]: undefined
+        })
+      ),
+      /requires source and database versions/
+    );
+  }
+  assert.equal(await readFile(exportPath, 'utf8'), 'existing export');
+  await call(methods.exportWorkspaceXml, exportRequest);
+  const exported = await readFile(exportPath, 'utf8');
+  assert.match(exported, /<series_animedb_id>1<\/series_animedb_id>/);
+
+  const badList = service.openStream('ImportShindenList', Buffer.from('{'));
+  const badReply = await badList.next();
+  assert.equal(badReply.isError, true);
+  assert.equal(
+    fromBinary(AppErrorSchema, badReply.data).kind,
+    ErrorKind.SHINDEN_JSON
+  );
+  const cancelledList = service.openStream('ImportShindenList', importedList);
+  cancelledList.close();
+  assert.equal(await cancelledList.next(), null);
+  const index = await call(methods.getSourceIds);
+  assert.equal(index.sourceVersion, completion.sourceVersion);
+  assert.deepEqual(index.ids, [101n, 102n, 103n]);
+
   await writeFile(path, [header, entry()].join('\n'));
   const emptyVersion = (await call(methods.loadDatabase, { path }))
     .databaseVersion;
+  await verifyFailure(
+    methods.exportWorkspaceXml,
+    exportRequest,
+    ErrorKind.DATABASE_CHANGED
+  );
+  assert.equal(await readFile(exportPath, 'utf8'), exported);
   const empty = open(methods.getDatabaseFull);
   const emptyBatch = await read(empty, methods.getDatabaseFull);
   assert.equal(emptyBatch.databaseVersion, emptyVersion);

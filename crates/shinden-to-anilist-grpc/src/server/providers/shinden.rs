@@ -13,6 +13,7 @@ use shinden_to_anilist_core::{
     searcher::SearcherAnimeExt,
 };
 use tokio::time::timeout;
+use tokio_util::sync::CancellationToken;
 use tracing::info;
 
 use super::super::{
@@ -40,6 +41,7 @@ use crate::{
 pub(in crate::server) async fn fetch_source_list(
     service: &ShindenToAnilist,
     request: FetchSourceListRequest,
+    cancellation: &CancellationToken,
     mut emit_progress: impl FnMut(SourceFetchProgress) -> Result<(), ServiceError>,
 ) -> Result<FetchSourceListResponse, ServiceError> {
     let user_id = request.user.parse::<u64>().map_err(|error| {
@@ -54,18 +56,34 @@ pub(in crate::server) async fn fetch_source_list(
         "",
     ))?;
 
-    let shinden = fetch_list(service, user_id).await?;
-    let total_entries = shinden.len() as u64;
-    let source_version = service.source_list.store(SourceList::Shinden(shinden.clone()));
-    service.shinden_list.store(shinden);
+    let response = store_list(service, fetch_list(service, user_id).await?, cancellation)?;
+    if let Some(progress) = response.progress.clone() {
+        let _ = emit_progress(progress);
+    }
+    Ok(response)
+}
 
-    let _ = emit_progress(super::super::source::source_progress(
-        SourceProvider::Shinden,
-        SourceFetchPhase::Done,
-        total_entries,
-        total_entries,
-        "",
-    ));
+impl ShindenToAnilist {
+    #[tracing::instrument(skip_all, name = "app.import_shinden_list")]
+    pub fn import_shinden_list(
+        &self,
+        mut json: &[u8],
+        cancellation: &CancellationToken,
+    ) -> Result<FetchSourceListResponse, ServiceError> {
+        let list = ShindenList::from_reader(&mut json)?;
+        store_list(self, list, cancellation)
+    }
+}
+
+fn store_list(
+    service: &ShindenToAnilist,
+    list: ShindenList,
+    cancellation: &CancellationToken,
+) -> Result<FetchSourceListResponse, ServiceError> {
+    let _write = service.lock_source_write(cancellation)?;
+    let total_entries = list.len() as u64;
+    let source_version = service.source_list.store(SourceList::Shinden(list.clone()));
+    service.shinden_list.store(list);
 
     info!(
         provider = "Shinden",
@@ -91,6 +109,7 @@ pub(in crate::server) async fn fetch_legacy_list(
     let shinden = fetch_list(service, request.id).await?;
     let entries = shinden.len();
 
+    let _write = service.lock_source_write(&CancellationToken::new())?;
     service.source_list.store(SourceList::Shinden(shinden.clone()));
     let shinden_version = service.shinden_list.store(shinden);
     info!(shinden_version, entries, "shinden list fetched");

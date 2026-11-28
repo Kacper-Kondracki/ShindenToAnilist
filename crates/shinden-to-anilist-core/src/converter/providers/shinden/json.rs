@@ -24,13 +24,14 @@ pub(super) struct AnimeEntry {
     is_favourite: bool,
     title: CompactString,
     cover_id: Option<i32>,
-    #[serde(deserialize_with = "de_timestamp")]
+    #[serde(default, deserialize_with = "de_timestamp")]
     premiere_date: Option<NaiveDate>,
-    #[serde(deserialize_with = "de_timestamp")]
+    #[serde(default, deserialize_with = "de_timestamp")]
     finish_date: Option<NaiveDate>,
     title_status: TitleStatus,
     episodes: Option<i32>,
-    anime_type: AnimeType,
+    anime_type: Option<AnimeType>,
+    title_type: Option<AnimeType>,
     #[serde(deserialize_with = "de_from_string")]
     watched_episodes_cnt: i32,
     rate_total: Option<i32>,
@@ -53,7 +54,12 @@ impl AnimeEntry {
             normalized_title,
             metadata,
             anime_status: self.title_status.to_model(),
-            anime_type: self.anime_type.to_model(),
+            anime_type: self
+                .anime_type
+                .filter(|kind| *kind != AnimeType::Unknown)
+                .or(self.title_type)
+                .unwrap_or(AnimeType::Unknown)
+                .to_model(),
             premiere_date: self.premiere_date,
             finish_date: self.finish_date,
             episodes: self.episodes,
@@ -79,6 +85,8 @@ pub(super) enum AnimeType {
     #[serde(rename = "ONA")]
     Ona,
     Movie,
+    #[serde(other)]
+    Unknown,
 }
 
 impl AnimeType {
@@ -90,6 +98,7 @@ impl AnimeType {
             AnimeType::Tv => database::AnimeType::Tv,
             AnimeType::Ona => database::AnimeType::Ona,
             AnimeType::Movie => database::AnimeType::Movie,
+            AnimeType::Unknown => database::AnimeType::Unknown,
         }
     }
 }

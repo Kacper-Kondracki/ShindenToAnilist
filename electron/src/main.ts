@@ -213,9 +213,10 @@ async function createWindow(): Promise<void> {
         : join(app.getAppPath(), 'renderer', 'index.html')
     ).href;
   registerNativeServiceIpc(
-    win.webContents,
+    win,
     rendererUrl,
-    loadNativeService(resourceDir())
+    loadNativeService(resourceDir()),
+    icon
   );
   await win.loadURL(rendererUrl);
 }

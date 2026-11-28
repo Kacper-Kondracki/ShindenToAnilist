@@ -1,4 +1,4 @@
-import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
+import { create, fromBinary, isMessage, toBinary } from '@bufbuild/protobuf';
 import type { Transport } from '@connectrpc/connect';
 import type {
   NativeBridge,
@@ -9,6 +9,8 @@ import {
   AppErrorSchema,
   ErrorKind
 } from '../gen/shinden_to_anilist/v1/error_pb';
+import { SourceProvider } from '../gen/shinden_to_anilist/v1/common_pb';
+import { FetchSourceListRequestSchema } from '../gen/shinden_to_anilist/v1/service_pb';
 import { AppFailure } from './errors';
 
 export function createElectronTransport(bridge: NativeBridge): Transport {
@@ -38,8 +40,17 @@ export function createElectronTransport(bridge: NativeBridge): Transport {
       async function* messages() {
         checkAbort(abort);
         for await (const request of input) {
-          const bytes = toBinary(method.input, create(method.input, request));
-          const id = await invoke(() => bridge.openStream(method.name, bytes));
+          const message = create(method.input, request);
+          const id =
+            isMessage(message, FetchSourceListRequestSchema) &&
+            message.provider === SourceProvider.SHINDEN
+              ? await invoke(() => bridge.openShindenList(message.user))
+              : await invoke(() =>
+                  bridge.openStream(
+                    method.name,
+                    toBinary(method.input, message)
+                  )
+                );
           let closing: Promise<void> | undefined;
           const close = () => {
             closing ??= bridge.closeStream(id).catch(() => {
@@ -104,11 +115,26 @@ async function invoke<T>(run: () => Promise<NativeIpcResult<T>>): Promise<T> {
     throw new AppFailure(ErrorKind.SERVICE_UNAVAILABLE, { cause });
   }
   if (!response.ok) {
-    const kind =
-      response.error === 'unavailable'
-        ? ErrorKind.SERVICE_UNAVAILABLE
-        : ErrorKind.UNKNOWN;
-    throw new AppFailure(kind, undefined, undefined, true);
+    const kinds = {
+      unavailable: ErrorKind.SERVICE_UNAVAILABLE,
+      failed: ErrorKind.UNKNOWN,
+      cancelled: ErrorKind.CANCELLED,
+      deadlineExceeded: ErrorKind.DEADLINE_EXCEEDED,
+      invalidSourceUser: ErrorKind.INVALID_SOURCE_USER,
+      shindenHttp: ErrorKind.SHINDEN_HTTP,
+      shindenJson: ErrorKind.SHINDEN_JSON,
+      shindenApi: ErrorKind.SHINDEN_API,
+      sourceListPrivate: ErrorKind.SOURCE_LIST_PRIVATE,
+      sourceListNotFound: ErrorKind.SOURCE_LIST_NOT_FOUND,
+      verificationAlreadyOpen: ErrorKind.VERIFICATION_WINDOW_ALREADY_OPEN,
+      verificationFailed: ErrorKind.VERIFICATION_WINDOW_FAILED
+    };
+    throw new AppFailure(
+      kinds[response.error],
+      undefined,
+      response.httpStatus,
+      true
+    );
   }
   return response.value;
 }

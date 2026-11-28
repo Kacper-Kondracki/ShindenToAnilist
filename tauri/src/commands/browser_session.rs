@@ -1,6 +1,7 @@
 use std::{
     collections::HashMap,
     fs,
+    path::PathBuf,
     sync::{
         Arc,
         Mutex,
@@ -78,14 +79,7 @@ async fn open_verification(
     let cookie_name = verification_cookie_name(options.as_ref()).to_string();
     let shinden_url = Url::parse(SHINDEN_HOMEPAGE_URL)
         .map_err(|error| verification_failure("parse Shinden homepage URL", error))?;
-    let data_directory = app
-        .path()
-        .data_dir()
-        .map_err(|error| verification_failure("resolve verification data directory", error))?
-        .join(PRODUCT_NAME)
-        .join("shinden-cloudflare-webview");
-    fs::create_dir_all(&data_directory)
-        .map_err(|error| verification_failure("create verification data directory", error))?;
+    let data_directory = shinden_data_directory(&app)?;
 
     let window = WebviewWindowBuilder::new(
         &app,
@@ -149,6 +143,18 @@ async fn open_verification(
     })
     .await
     .map_err(|error| verification_failure("join verification result task", error))?
+}
+
+pub(super) fn shinden_data_directory(app: &AppHandle) -> Result<PathBuf, ServiceError> {
+    let directory = app
+        .path()
+        .data_dir()
+        .map_err(|error| verification_failure("resolve verification data directory", error))?
+        .join(PRODUCT_NAME)
+        .join("shinden-cloudflare-webview");
+    fs::create_dir_all(&directory)
+        .map_err(|error| verification_failure("create verification data directory", error))?;
+    Ok(directory)
 }
 
 fn poll_for_tauri_clearance(

@@ -133,6 +133,12 @@ impl NativeService {
         let cancellation = CancellationToken::new();
         let replies: Replies = match method.as_str() {
             "FetchSourceList" => Box::pin(fetch_source_list(service, decode(&input)?, cancellation.clone())),
+            "ImportShindenList" => {
+                let cancellation = cancellation.clone();
+                Box::pin(stream! {
+                    yield NativeReply::from_result(service.import_shinden_list(&input, &cancellation));
+                })
+            },
             "GetSourceFull" => {
                 let request = decode(&input)?;
                 Box::pin(batches(

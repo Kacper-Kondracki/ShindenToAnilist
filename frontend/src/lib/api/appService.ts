@@ -108,13 +108,9 @@ export function fetchSourceList(
   provider: SourceProvider,
   user: string,
   onProgress?: (progress: SourceFetchProgress) => void,
-  options?: { requestId?: number; signal?: AbortSignal }
+  options?: { signal?: AbortSignal }
 ) {
   return backend.fetchSourceList(provider, user, onProgress, options);
-}
-
-export function cancelSourceListFetch(requestId: number) {
-  return backend.cancelSourceListFetch(requestId);
 }
 
 export function fetchShindenList(userId: number) {

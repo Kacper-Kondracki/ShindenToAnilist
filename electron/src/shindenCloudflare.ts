@@ -6,7 +6,7 @@ export const openShindenCloudflareVerificationChannel =
 
 const shindenListOrigin = 'https://lista.shinden.pl/';
 const shindenHomepageOrigin = 'https://shinden.pl/';
-const shindenSessionPartition = 'persist:shinden-cloudflare';
+export const shindenSessionPartition = 'persist:shinden-cloudflare';
 const acceptLanguages = 'pl-PL,pl,en-US,en';
 const cloudflareClearanceCookie = 'cf_clearance';
 const autoCloseTestCookie = 'sess_shinden';

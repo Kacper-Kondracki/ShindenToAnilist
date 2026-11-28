@@ -10,6 +10,7 @@ import {
   isInvalidClearance,
   userErrorMessage
 } from '../../api/errors';
+import { isTauriRuntime } from '../../api/runtime';
 import { providerById, providers, type Provider } from '../../config/providers';
 import { createLoadedAnimeData } from '../../data/loadedAnimeData.svelte';
 import type { DatabaseState } from '../../domain/anime';
@@ -241,6 +242,9 @@ export function createAppController() {
   }
 
   async function applySavedShindenCloudflareClearance() {
+    if (isTauriRuntime() || globalThis.shindenToAnilist?.native !== undefined)
+      return;
+
     const clearance = readShindenCloudflareClearance();
     if (clearance === null) {
       return;
