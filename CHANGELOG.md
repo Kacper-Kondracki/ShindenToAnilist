@@ -5,6 +5,7 @@
 *AnimeZone: Slop należy zwalczać slopem.*
 
 - Import z AnimeZone znowu działa i zachowuje liczbę obejrzanych odcinków.
+- Import list z Shindena znów działa, mimo że serwis dalej rzuca nam kłody pod nogi.
 - Brakujące lub nieznane statusy oglądania można ustawić osobno dla każdego wpisu albo wybrać jeden
   domyślny. Przed eksportem widać, ile wpisów bez poprawnego statusu zostanie pominiętych.
 - Aplikacja prosi o potwierdzenie przed wyczyszczeniem zmian na liście.

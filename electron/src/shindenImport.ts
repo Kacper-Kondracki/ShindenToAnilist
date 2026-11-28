@@ -90,6 +90,9 @@ export async function downloadShindenList(
         'Shinden still requires verification after retrying the list'
       );
     }
+    await browserSession.cookies.flushStore().catch(() => {
+      logEvent('WARN', 'Could not persist Shinden browser cookies');
+    });
   }
 
   logEvent('INFO', 'Shinden list downloaded in browser session', {

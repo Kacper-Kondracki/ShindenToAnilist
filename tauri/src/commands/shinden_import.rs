@@ -137,7 +137,7 @@ impl BrowserWindow {
     ) -> Result<Self, ServiceError> {
         static NEXT_WINDOW: AtomicU64 = AtomicU64::new(0);
         let label = format!("shinden-import-{}", NEXT_WINDOW.fetch_add(1, Ordering::Relaxed));
-        let origin = origin.origin();
+        let origin = origin.clone();
         let builder = WebviewWindowBuilder::new(
             app,
             label,
@@ -149,7 +149,21 @@ impl BrowserWindow {
         .visible(false)
         .focused(false)
         .data_directory(data_directory)
-        .on_navigation(move |url| url.as_str() == "about:blank" || url.origin() == origin)
+        .on_navigation({
+            let origin = origin.clone();
+            #[cfg(target_os = "linux")]
+            let frame_origin = verification.then(platform::verification_frame_origin);
+            move |url| {
+                #[cfg(target_os = "linux")]
+                if frame_origin
+                    .as_ref()
+                    .is_some_and(|frame| platform::allows_verification_frame(url, frame))
+                {
+                    return true;
+                }
+                allows_main_navigation(url, &origin)
+            }
+        })
         .on_new_window(|_, _| NewWindowResponse::Deny);
         let builder = if verification {
             builder
@@ -174,6 +188,10 @@ impl BrowserWindow {
         browser
             .window
             .with_webview(move |webview| {
+                #[cfg(target_os = "linux")]
+                if verification {
+                    platform::restrict_main_frame(&webview, origin);
+                }
                 let _ = ready.send(platform::observe(webview, observer));
             })
             .map_err(|err| window_error("prepare Shinden WebView", err))?;
@@ -182,6 +200,10 @@ impl BrowserWindow {
             .map_err(|err| window_error("initialize Shinden WebView observers", err))??;
         Ok(browser)
     }
+}
+
+fn allows_main_navigation(url: &Url, origin: &Url) -> bool {
+    url.as_str() == "about:blank" || url.origin() == origin.origin()
 }
 
 impl Drop for BrowserWindow {

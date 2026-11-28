@@ -10,21 +10,69 @@ use tauri::{
 use tokio::sync::oneshot;
 use webkit2gtk::{
     CookieManagerExt,
+    PolicyDecisionExt,
+    PolicyDecisionType,
+    ResponsePolicyDecision,
+    ResponsePolicyDecisionExt,
     URIRequest,
     URIRequestExt,
     URIResponseExt,
     WebResourceExt,
     WebViewExt,
     WebsiteDataManagerExt,
+    glib::prelude::Cast,
 };
 
 use super::{
     BrowserResponse,
     ResourceObserver,
     ServiceError,
+    allows_main_navigation,
     is_list_cookie,
     window_error,
 };
+
+pub(super) fn verification_frame_origin() -> Url {
+    #[cfg(feature = "desktop-smoke-test")]
+    if let Ok(value) = std::env::var("SHINDEN_DESKTOP_TEST_FRAME_ORIGIN") {
+        let url = Url::parse(&value).expect("parse Shinden test frame origin");
+        assert_eq!(url.scheme(), "http");
+        assert_eq!(url.host_str(), Some("127.0.0.1"));
+        return url;
+    }
+    Url::parse("https://challenges.cloudflare.com").expect("valid Turnstile origin")
+}
+
+pub(super) fn allows_verification_frame(url: &Url, frame_origin: &Url) -> bool {
+    // Turnstile also creates local frames using srcdoc and about:blank.
+    (url.scheme() == "about" && matches!(url.path(), "blank" | "srcdoc"))
+        || url.origin() == frame_origin.origin()
+}
+
+pub(super) fn restrict_main_frame(webview: &PlatformWebview, origin: Url) {
+    // Wry's navigation callback also sees iframes in WebKitGTK. At response time
+    // WebKit identifies the main frame, so only it gets the Shinden origin check.
+    webview.inner().connect_decide_policy(move |_, decision, kind| {
+        if kind != PolicyDecisionType::Response {
+            return false;
+        }
+        let Some(response) = decision.downcast_ref::<ResponsePolicyDecision>() else {
+            return false;
+        };
+        if !response.is_main_frame_main_resource() {
+            return false;
+        }
+        let allowed = response
+            .response()
+            .and_then(|response| response.uri())
+            .and_then(|uri| Url::parse(&uri).ok())
+            .is_some_and(|url| allows_main_navigation(&url, &origin));
+        if !allowed {
+            decision.ignore();
+        }
+        !allowed
+    });
+}
 
 pub(super) fn observe(webview: PlatformWebview, observer: ResourceObserver) -> Result<(), ServiceError> {
     let view = webview.inner();

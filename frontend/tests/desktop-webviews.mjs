@@ -1,7 +1,9 @@
 // Local integration test. Run with a graphical session and an isolated profile.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { copyFile, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { createServer as createHttpServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,9 +21,9 @@ const page = JSON.parse(
 );
 const calls = new Map();
 let finish;
-const done = new Promise((resolve) => {
-  finish = resolve;
-});
+let restarted = false;
+let requestsBeforeInvalidation;
+let sessionCookie = 'fixture-114';
 
 const driver = `
 import * as tauri from '/src/lib/api/tauriService.ts';
@@ -41,7 +43,7 @@ const expectError = async (promise, kind) => {
   throw new Error('Expected error ' + kind);
 };
 
-try {
+async function testDesktop() {
   const { databaseVersion } = await backend.loadDatabase(${JSON.stringify(database)});
   for (const [index, id] of [101, 102, 102, 103, 104, 113].entries()) {
     const { sourceVersion } = await fetchList(id);
@@ -80,6 +82,18 @@ try {
   await save(fields);
   await backend.loadDatabase(${JSON.stringify(database)});
   await expectError(save(fields), ErrorKind.DATABASE_CHANGED);
+  await fetchList(114);
+}
+
+async function testSessionReuse() {
+  await fetchList(114);
+  await fetch('/invalidate-session', { method: 'POST' });
+  await fetchList(114);
+}
+
+try {
+  const phase = await (await fetch('/session-phase')).text();
+  await (phase === 'restart' ? testSessionReuse() : testDesktop());
   await report({ done: true });
 } catch (error) {
   await report({ done: true, error: String(error), kind: error.kind });
@@ -98,6 +112,36 @@ const cloudflare = { 'cf-mitigated': 'challenge' };
 const html = (script, widget = '') =>
   `<!doctype html>${widget}<script>${script}</script>`;
 const start = (id) => `/v1/lista/start/${id}/anime`;
+const origin = 'http://127.0.0.1:4173';
+let outsidePageLoaded = false;
+const frameServer = createHttpServer((req, res) => {
+  const contentType = { 'content-type': 'text/html' };
+  if (req.url === '/frame') {
+    return reply(
+      res,
+      200,
+      html(
+        `const inner = document.createElement('iframe');
+         window.addEventListener('message', (event) => {
+           if (event.origin === '${frameOrigin}' && event.source === inner.contentWindow &&
+               event.data === 'verification frame ready') {
+             parent.postMessage(event.data, '${origin}');
+           }
+         });
+         inner.srcdoc = "<script>parent.postMessage('verification frame ready', '${frameOrigin}')<" + "/script>";
+         document.documentElement.append(inner);`
+      ),
+      contentType
+    );
+  }
+  if (req.url === '/outside') {
+    return reply(res, 200, html("fetch('/outside-loaded')"), contentType);
+  }
+  if (req.url === '/outside-loaded') outsidePageLoaded = true;
+  reply(res, 204, '');
+});
+await new Promise((resolve) => frameServer.listen(0, '127.0.0.1', resolve));
+const frameOrigin = `http://127.0.0.1:${frameServer.address().port}`;
 let revealCancellation;
 const cancellation = new Promise((resolve) => {
   revealCancellation = resolve;
@@ -138,6 +182,14 @@ const server = await createServer({
             await cancellation;
             return reply(res, 204, '');
           }
+          if (url.pathname === '/session-phase') {
+            return reply(res, 200, restarted ? 'restart' : 'initial');
+          }
+          if (url.pathname === '/invalidate-session' && req.method === 'POST') {
+            requestsBeforeInvalidation = calls.get(114)?.length;
+            sessionCookie = 'fixture-114-renewed';
+            return reply(res, 204, '');
+          }
           const match = url.pathname.match(
             /^\/(?:user\/(\d+)\/animelist|v1\/lista\/(userlist|start)\/(\d+)\/anime|verify\/(\d+))$/
           );
@@ -150,12 +202,22 @@ const server = await createServer({
               {
                 102: "fetch('/verify/102')",
                 103: `fetch('${start(id)}').then(() => {
-              document.querySelector('.lista-turnstile > div').style.display = 'block';
-              setTimeout(() => fetch('/verify/103'), 1200);
+              const widget = document.querySelector('.lista-turnstile > div');
+              const frame = document.createElement('iframe');
+              window.addEventListener('message', (event) => {
+                if (event.origin !== '${frameOrigin}' || event.source !== frame.contentWindow ||
+                    event.data !== 'verification frame ready') return;
+                widget.style.display = 'block';
+                setTimeout(() => fetch('/verify/103'), 1200);
+              });
+              frame.src = '${frameOrigin}/frame';
+              widget.append(frame);
             })`,
                 104: `setTimeout(() => fetch('${start(id)}'), 6700)`,
+                106: `location.replace('${frameOrigin}/outside')`,
                 112: "fetch('/verify/112')",
-                113: `fetch('${start(id)}')`
+                113: `fetch('${start(id)}')`,
+                114: "fetch('/verify/114')"
               }[id] ?? '';
             const widget =
               id === 103
@@ -166,8 +228,9 @@ const server = await createServer({
             });
           }
           if (verify) {
+            const value = id === 114 ? sessionCookie : `fixture-${id}`;
             return reply(res, 204, '', {
-              'set-cookie': `sh_lp=fixture-${id}; Path=/; HttpOnly`
+              'set-cookie': `sh_lp=${value}; Max-Age=1800; Path=/; HttpOnly`
             });
           }
           if (action === 'start') {
@@ -187,6 +250,12 @@ const server = await createServer({
             return reply(res, id === 110 ? 403 : 404, '');
           if ([105, 106, 112].includes(id))
             return reply(res, 403, '', turnstile);
+          if (
+            id === 114 &&
+            !req.headers.cookie?.split('; ').includes(`sh_lp=${sessionCookie}`)
+          ) {
+            return reply(res, 403, '', turnstile);
+          }
           if (id === 102 || id === 103) {
             if (!req.headers.cookie?.includes(`sh_lp=fixture-${id}`)) {
               return reply(res, 403, '', id === 103 ? cloudflare : turnstile);
@@ -210,9 +279,8 @@ const server = await createServer({
   ]
 });
 await server.listen();
-const origin = 'http://127.0.0.1:4173';
 const localState = join(temporary, 'state');
-const app = spawn(resolve(executable), extraArgs, {
+const appOptions = {
   env: {
     ...process.env,
     XDG_STATE_HOME: localState,
@@ -222,6 +290,7 @@ const app = spawn(resolve(executable), extraArgs, {
     LOCALAPPDATA: localState,
     APPDATA: join(temporary, 'data'),
     SHINDEN_DESKTOP_TEST_ORIGIN: origin,
+    SHINDEN_DESKTOP_TEST_FRAME_ORIGIN: frameOrigin,
     SHINDEN_TO_ANILIST_RENDERER_URL: origin + '/',
     SHINDEN_TO_ANILIST_ELECTRON_DEV: '1',
     SHINDEN_TO_ANILIST_RESOURCE_DIR: resolve(
@@ -229,22 +298,53 @@ const app = spawn(resolve(executable), extraArgs, {
     )
   },
   stdio: 'inherit'
-});
-let timer;
+};
+async function runDesktop() {
+  const done = new Promise((resolve) => {
+    finish = resolve;
+  });
+  const app = spawn(resolve(executable), extraArgs, appOptions);
+  const exited = once(app, 'exit');
+  let timer;
+  try {
+    const result = await Promise.race([
+      done,
+      exited.then(([code]) => {
+        throw new Error(`Desktop exited ${code}`);
+      }),
+      new Promise((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error('Desktop fixture timed out')),
+          50000
+        );
+      })
+    ]);
+    assert.equal(result.error, undefined);
+  } finally {
+    clearTimeout(timer);
+    app.kill();
+    await exited;
+  }
+}
 try {
-  const result = await Promise.race([
-    done,
-    new Promise((_, reject) =>
-      app.once('exit', (code) => reject(new Error(`Desktop exited ${code}`)))
-    ),
-    new Promise((_, reject) => {
-      timer = setTimeout(
-        () => reject(new Error('Desktop fixture timed out')),
-        50000
-      );
-    })
-  ]);
-  assert.equal(result.error, undefined);
+  await runDesktop();
+  restarted = true;
+  await runDesktop();
+  assert.equal(
+    requestsBeforeInvalidation,
+    3,
+    'saved session should work on the first request after restart'
+  );
+  assert.equal(
+    calls.get(114)?.length,
+    5,
+    'a rejected session should be verified and retried once'
+  );
+  assert.equal(
+    outsidePageLoaded,
+    false,
+    'external page loaded in the main frame'
+  );
   assert.deepEqual(calls.get(101), [['99999', '0']]);
   assert.deepEqual(calls.get(102), [
     ['99999', '0'],
@@ -267,12 +367,14 @@ try {
   const events = (id) =>
     log.split('\n').filter((line) => line.includes(`/user/${id}/animelist`));
   for (const id of [101, 110, 111]) assert.equal(events(id).length, 0);
-  for (const id of [102, 113])
+  for (const id of [102, 113, 114])
     assert.deepEqual(
       events(id).map(
         (line) => /verification (opened|closed|shown)/.exec(line)?.[1]
       ),
-      ['opened', 'closed']
+      id === 114
+        ? ['opened', 'closed', 'opened', 'closed']
+        : ['opened', 'closed']
     );
   for (const id of [103, 104, 106]) {
     const [opened, shown, closed] = events(id);
@@ -290,8 +392,7 @@ try {
   }
   console.log(`${desktop}: browser session and workspace contracts verified`);
 } finally {
-  clearTimeout(timer);
-  app.kill();
   await server.close();
+  await new Promise((resolve) => frameServer.close(resolve));
   await rm(temporary, { recursive: true, force: true, maxRetries: 3 });
 }
