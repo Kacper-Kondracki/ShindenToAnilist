@@ -33,10 +33,10 @@ XML zgodny z MAL.
 <table>
   <tr>
     <td>
-      <img src=".screenshots/sta-1.png" alt="Widok startowy aplikacji ShindenToAnilist" />
+      <img src=".screenshots/sta-1.webp" alt="Widok startowy aplikacji ShindenToAnilist" />
     </td>
     <td>
-      <img src=".screenshots/sta-2.png" alt="Widok dopasowywania i eksportu w aplikacji ShindenToAnilist" />
+      <img src=".screenshots/sta-2.webp" alt="Widok dopasowywania i eksportu w aplikacji ShindenToAnilist" />
     </td>
   </tr>
 </table>
