@@ -20,13 +20,13 @@
   "devEngines": {
     "packageManager": {
       "name": "pnpm",
-      "version": "^11.3.0",
+      "version": "^12.23.0",
       "onFail": "download"
     }
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
-    "electron": "^42.11.18",
+    "@types/node": "^26.6.11",
+    "electron": "^45.5.0",
     "electron-builder": "^26.18.0",
     "typescript": "^6.0.3"
   },
@@ -67,6 +67,11 @@
       }
     ],
     "asar": true,
+    "electronLanguages": [
+      "pl",
+      "en-US",
+      "en-GB"
+    ],
     "linux": {
       "target": [
         "dir",
@@ -78,7 +83,11 @@
       "artifactName": "${productName}-${version}-${arch}-bundled.${ext}"
     },
     "appImage": {
-      "artifactName": "${productName}-${version}-${arch}-bundled.AppImage"
+      "artifactName": "${productName}-${version}-${arch}-bundled.AppImage",
+      "compression": "zstd"
+    },
+    "toolsets": {
+      "appimage": "1.0.3"
     },
     "win": {
       "target": [

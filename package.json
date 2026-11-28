@@ -3,6 +3,7 @@
   "version": "1.1.0",
   "description": "Desktop tool for exporting Shinden lists into AniList-compatible data.",
   "private": true,
+  "packageManager": "pnpm@12.23.0",
   "type": "module",
   "author": "Kacper Kondracki",
   "license": "MPL-2.0",

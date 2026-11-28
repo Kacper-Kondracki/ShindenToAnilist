@@ -11,7 +11,7 @@
   font-weight: 100 900;
   font-stretch: 75% 100%;
   font-display: swap;
-  src: url('../../assets/Roboto-VariableFont_wdth,wght.ttf') format('truetype');
+  src: url('../../assets/Roboto-VariableFont_wdth,wght.woff2') format('woff2');
 }
 
 @font-face {
@@ -20,8 +20,8 @@
   font-weight: 100 900;
   font-stretch: 75% 100%;
   font-display: swap;
-  src: url('../../assets/Roboto-Italic-VariableFont_wdth,wght.ttf')
-    format('truetype');
+  src: url('../../assets/Roboto-Italic-VariableFont_wdth,wght.woff2')
+    format('woff2');
 }
 
 @theme {

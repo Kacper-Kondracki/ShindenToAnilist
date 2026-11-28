@@ -60,13 +60,13 @@ jobs:
       - name: Setup pnpm
         uses: pnpm/action-setup@v6
         with:
-          version: 11.3.0
+          version: 12.23.0
           run_install: false
 
       - name: Setup Node
         uses: actions/setup-node@v7
         with:
-          node-version: '24'
+          node-version: '24.22.3'
           cache: pnpm
 
       - name: Setup Rust
@@ -161,13 +161,13 @@ jobs:
       - name: Setup pnpm
         uses: pnpm/action-setup@v6
         with:
-          version: 11.3.0
+          version: 12.23.0
           run_install: false
 
       - name: Setup Node
         uses: actions/setup-node@v7
         with:
-          node-version: '24'
+          node-version: '24.22.3'
           cache: pnpm
 
       - name: Setup Rust
