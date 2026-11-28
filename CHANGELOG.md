@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.2.0
+
+*AnimeZone: Slop należy zwalczać slopem.*
+
+- Import z AnimeZone znowu działa i zachowuje liczbę obejrzanych odcinków.
+- Brakujące lub nieznane statusy oglądania można ustawić osobno dla każdego wpisu albo wybrać jeden
+  domyślny. Przed eksportem widać, ile wpisów bez poprawnego statusu zostanie pominiętych.
+- Aplikacja prosi o potwierdzenie przed wyczyszczeniem zmian na liście.
+- Poprawiono zamykanie okien oraz obsługę menu kontekstowego myszą i klawiaturą.
+- Dopasowania i statusy oglądania można poprawiać skrótami z klawiatury. Lista skrótów jest w poradniku.
+- Nowe tło ekranu startowego z trójkątnymi bryłami i falą koloru przy zmianie źródła.
+- Wewnętrzna poprawka notacji sezonów finałowych.
+
 ## V3 1.1.0
 
 ```py

@@ -13,20 +13,20 @@
 Aplikacja pozwala przejrzeć albo ręcznie poprawić niepewne dopasowania, a na końcu zapisuje eksport
 XML zgodny z MAL.
 
-## Pobierz wersję 1.1.0 (x64)
+## Pobierz wersję 1.2.0 (x64)
 
 | System | Pliki do pobrania |
 | --- | --- |
 | Windows | [![Pobierz Windows x64 (.exe)](https://img.shields.io/badge/Tauri-.exe-0078D4?style=flat-square)][download-windows] |
 | Linux | [![Pobierz Linux AppImage z Electronem](https://img.shields.io/badge/Electron-AppImage-E95420?style=flat-square)][download-linux-electron] [![Pobierz Linux AppImage z systemowym Electronem](https://img.shields.io/badge/Electron%20systemowy-AppImage-E95420?style=flat-square)][download-linux-system-electron]<br>[![Pobierz Linux Tauri AppImage](https://img.shields.io/badge/Tauri-AppImage-E95420?style=flat-square)][download-linux-tauri-appimage] [![Pobierz Linux Tauri jako plik wykonywalny](https://img.shields.io/badge/Tauri-plik%20wykonywalny-E95420?style=flat-square)][download-linux-tauri] |
 
-[download-windows]: https://github.com/Kacper-Kondracki/ShindenToAnilist/releases/download/v3-1.1.0/ShindenToAnilist-1.1.0-windows-x64-tauri.exe
-[download-linux-tauri-appimage]: https://github.com/Kacper-Kondracki/ShindenToAnilist/releases/download/v3-1.1.0/ShindenToAnilist-1.1.0-linux-x64-tauri.AppImage
-[download-linux-tauri]: https://github.com/Kacper-Kondracki/ShindenToAnilist/releases/download/v3-1.1.0/ShindenToAnilist-1.1.0-linux-x64-tauri
-[download-linux-electron]: https://github.com/Kacper-Kondracki/ShindenToAnilist/releases/download/v3-1.1.0/ShindenToAnilist-1.1.0-x86_64-bundled.AppImage
-[download-linux-system-electron]: https://github.com/Kacper-Kondracki/ShindenToAnilist/releases/download/v3-1.1.0/ShindenToAnilist-1.1.0-linux-x64-system-electron.AppImage
+[download-windows]: https://github.com/Kacper-Kondracki/ShindenToAnilist/releases/download/v1.2.0/ShindenToAnilist-1.2.0-windows-x64-tauri.exe
+[download-linux-tauri-appimage]: https://github.com/Kacper-Kondracki/ShindenToAnilist/releases/download/v1.2.0/ShindenToAnilist-1.2.0-linux-x64-tauri.AppImage
+[download-linux-tauri]: https://github.com/Kacper-Kondracki/ShindenToAnilist/releases/download/v1.2.0/ShindenToAnilist-1.2.0-linux-x64-tauri
+[download-linux-electron]: https://github.com/Kacper-Kondracki/ShindenToAnilist/releases/download/v1.2.0/ShindenToAnilist-1.2.0-x86_64-bundled.AppImage
+[download-linux-system-electron]: https://github.com/Kacper-Kondracki/ShindenToAnilist/releases/download/v1.2.0/ShindenToAnilist-1.2.0-linux-x64-system-electron.AppImage
 
-[Najnowsze wydanie na GitHubie](https://github.com/Kacper-Kondracki/ShindenToAnilist/releases/latest)
+[Wydanie 1.2.0 na GitHubie](https://github.com/Kacper-Kondracki/ShindenToAnilist/releases/tag/v1.2.0)
 
 ## Zrzuty ekranu
 
@@ -86,8 +86,8 @@ Aplikacja zapisuje logi lokalnie w folderze użytkownika.
 
 ## Dla developerów
 
-Instrukcje deweloperskie znajdują się tu
-[CONTRIBUTING.md](CONTRIBUTING.md). Opis granic modułów jest w [ARCHITECTURE.md](ARCHITECTURE.md).
+Uruchamianie i budowanie opisuje [DEVELOPMENT.md](DEVELOPMENT.md), a zgłaszanie zmian i wydania
+[CONTRIBUTING.md](CONTRIBUTING.md). Podział kodu opisuje [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Licencja
 

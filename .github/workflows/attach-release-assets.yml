@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: Tag of the GitHub Release to attach assets to, e.g. v3
+        description: Tag of the GitHub Release to attach assets to, e.g. v1.2.0
         required: true
       run_id:
         description: Successful Production Builds run ID that already uploaded artifacts
